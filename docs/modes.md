@@ -3,7 +3,7 @@ title: Capture modes
 ---
 # Capture modes
 
-`iotaudit auto` records traffic that already passes this computer. It does not ARP-spoof and does not start a hotspot. To pull one device's traffic through this machine, use `iotaudit capture`. For a short start, see the [README](https://github.com/emirmrkaljevic/iotaudit#readme).
+`iotaudit auto` records traffic that already passes this computer. It does not ARP-spoof and does not start a hotspot. To pull one device's traffic through this machine, use `iotaudit capture`. Only use ARP or hotspot mode on a network you own. ARP or NDP spoofing on a network you do not own may be illegal. For a short start, see the [README](https://github.com/emirmrkaljevic/iotaudit#readme).
 
 ## macOS (ARP)
 

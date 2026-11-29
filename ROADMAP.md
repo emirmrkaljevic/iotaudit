@@ -77,6 +77,7 @@ Plain-English per-device findings such as:
   - [x] Offline known-issue hints from a small curated file shipped with the
     package (0.1.10). No network lookup. A hint changes the grade only when
     the version match is exact and the entry is critical.
+  - A full vulnerability feed is still planned in this section.
 - [x] Default credentials: short vendor-default list, only on a user-confirmed own device,
   rate-limited, never brute force (0.1.4, `iotaudit credcheck`)
 - [x] UPnP IGD: list port forwards on your router and attribute them to devices (0.1.3, read-only)

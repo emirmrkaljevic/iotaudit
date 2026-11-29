@@ -19,7 +19,7 @@ A short walk-through of a capture, the UPnP port-forward check and the opt-in de
 
 ![iotaudit terminal demo](demo.svg)
 
-The compact `auto` demo used in the README is [auto-demo.svg](auto-demo.svg).
+The compact `auto` demo is [auto-demo.svg](auto-demo.svg).
 
 ## PDF export
 

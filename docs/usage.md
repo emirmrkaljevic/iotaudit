@@ -5,6 +5,21 @@ title: Using iotaudit
 
 Install, the one-command audit, reports, diffs, and the smaller commands. For a short start, see the [README](https://github.com/emirmrkaljevic/iotaudit#readme). For ARP and hotspot capture, see [capture modes](modes.md). For Home Assistant, see the [Home Assistant guide](integrations/home-assistant.md).
 
+I wrote it for the cheap gadgets that end up on a home Wi-Fi. The questions are usually the same: who does it talk to, is that traffic encrypted, are any surprising ports open, and did anything change since last time.
+
+## What the report contains
+
+Each device gets an A-F grade and a one-line verdict. Open ports, public DNS (including DNS-over-TLS and DNS-over-HTTPS), TLS or plaintext, and destination countries are observed facts. Video, audio, and other traffic patterns stay indicators with a confidence.
+
+The report also covers:
+
+- Who the device talks to: domains (DNS, TLS SNI, HTTP Host), IPs, country, organisation.
+- Encryption: plaintext HTTP, unencrypted TCP, old TLS, or high-entropy "custom" protocols.
+- An optional nmap port scan with risk notes, a read-only UPnP port-forward list, an idle-upload check, and a traffic timeline.
+- Offline known-issue hints when a banner matches a curated CVE. A hint changes the grade only in a narrow case; details are in [device profiles](device-profiles.md).
+
+A [sample report](examples/sample-report.html) and a short demo are on the [report page](report.md). A full vulnerability feed is still on the [roadmap](../ROADMAP.md).
+
 ## Install
 
 ```bash
@@ -72,7 +87,7 @@ Default passwords are not tested. That check stays opt-in, one device at a time 
 ## Analyse an existing capture
 
 ```bash
-# from Wireshark, your router, or OpenWrt `tcpdump -w`
+# from Wireshark, your router, OpenWrt `tcpdump -w`, or PCAPdroid
 iotaudit analyze capture.pcap --device 192.168.1.50 --json results.json --out report.html
 ```
 
@@ -188,3 +203,8 @@ Each device gets `name`, `ip`, `grade`, `findings`, and `changed` (null on the f
 
 `iotaudit profile export AUDIT.json DEVICE` writes a draft profile YAML from a saved audit, after the same redaction as `iotaudit redact`. Details and how to submit one are in [device profiles](device-profiles.md).
 
+## Consent and scope
+
+iotaudit only audits your own network and your own devices. It refuses non-private targets and requires `--i-own-this-network` or an interactive `I OWN THIS NETWORK` confirmation. ARP or NDP spoofing on a network you do not own may be illegal. All data stays local. There is no telemetry.
+
+Findings are indicators based on observed traffic, not proof of wrongdoing by any vendor.
