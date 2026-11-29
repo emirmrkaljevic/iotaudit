@@ -72,7 +72,9 @@ def _apply_flow(d: Destination, f) -> None:
         d.encryption_kind = ver["kind"]
         d.encryption_detail = ver["detail"]
         d.readable_fraction = ver.get("readable_fraction")
-    d.encrypted = d.encryption_kind != "plaintext"
+    # Only a TLS handshake (or a TLS port) counts as encrypted. Custom protocols,
+    # STUN signalling and flows with no payload to inspect stay unverified (None).
+    d.encrypted = {"tls": True, "plaintext": False}.get(d.encryption_kind)
 
 
 def _enrich(d: Destination, geo: Geo, dns_map: dict) -> None:

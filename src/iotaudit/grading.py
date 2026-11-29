@@ -27,6 +27,7 @@ GRADES = [(90, "A"), (75, "B"), (60, "C"), (45, "D"), (30, "E"), (0, "F")]
 CATEGORY_BY_TITLE = {
     "Unencrypted": "encryption",
     "Non-standard encryption": "encryption",
+    "Encryption not verified": "encryption",
     "Tracker": "tracker",
     "Destination": "destination",
     "Outdated TLS": "encryption",
@@ -211,6 +212,19 @@ def findings_for(device) -> list[dict]:
             "severity": "info", "title": "Limited data, almost no traffic",
             "detail": "Very little was observed. Do not treat the grade as conclusive.",
             "category": "coverage", "confidence": "certain",
+        })
+
+    unverified = [d for d in dests if _encryption_unverified(d)]
+    if unverified:
+        labels = [", ".join(sorted(d.domains)) or d.ip for d in unverified]
+        f.append({
+            "severity": "info",
+            "title": "Encryption not verified",
+            "detail": f"{len(unverified)} destination(s) had no TLS handshake and no payload "
+                      f"iotaudit could inspect: {'; '.join(labels[:5])}"
+                      f"{' and more' if len(labels) > 5 else ''}. "
+                      "This traffic is not counted as encrypted.",
+            "category": "encryption", "confidence": "certain",
         })
 
     for d in dests:
@@ -562,6 +576,9 @@ def summarize(device) -> str:
         bits.append(
             f"{len(customs)} destination(s) look like custom/non-TLS encryption (unverified)."
         )
+    unknown = [d for d in dests if _encryption_unverified(d)]
+    if unknown:
+        bits.append(f"Encryption not verified for {len(unknown)} destination(s).")
     return " ".join(bits)
 
 
@@ -603,6 +620,13 @@ def _ports_clause(labels: list[str]) -> str:
     return ", ".join(labels[:-1]) + f", and {labels[-1]} open on the LAN"
 
 
+def _encryption_unverified(dest) -> bool:
+    """No TLS, no plaintext, no custom-protocol guess and not STUN: nothing to judge."""
+    if getattr(dest, "encryption_kind", None) not in (None, "unknown"):
+        return False
+    return not _dns_only(dest)
+
+
 def _dns_only(dest) -> bool:
     """DNS itself is not cloud-app traffic. Public resolvers get their own fact."""
     return dest_is_dns_only(dest)
@@ -631,12 +655,13 @@ def _encryption_clauses(cloud: list, place: str | None) -> list[str]:
     has_plain = "plaintext" in kinds
     has_tls = "tls" in kinds
     has_custom = "custom-encryption" in kinds
+    has_unknown = any(_encryption_unverified(d) for d in cloud)
     clauses: list[str] = []
     if has_plain and has_tls:
         clauses.append(_with_place("plaintext and TLS cloud traffic", place))
     elif has_plain:
         clauses.append(_with_place("plaintext traffic to the internet", place))
-    elif has_tls and not has_custom:
+    elif has_tls and not has_custom and not has_unknown:
         clauses.append(_with_place("encrypted cloud traffic", place))
     elif has_tls:
         clauses.append(_with_place("TLS cloud traffic", place))
@@ -645,6 +670,8 @@ def _encryption_clauses(cloud: list, place: str | None) -> list[str]:
             clauses.append(f"custom encryption to the cloud ({place}, unverified)")
         else:
             clauses.append("custom encryption to the cloud (unverified)")
+        if has_unknown:
+            clauses.append("some traffic with encryption not verified")
         return clauses
     elif cloud:
         if place:
@@ -654,6 +681,8 @@ def _encryption_clauses(cloud: list, place: str | None) -> list[str]:
         return clauses
     if has_custom:
         clauses.append("custom encryption (unverified)")
+    if has_unknown:
+        clauses.append("some traffic with encryption not verified")
     return clauses
 
 

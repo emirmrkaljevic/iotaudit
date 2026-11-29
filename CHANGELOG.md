@@ -3,6 +3,18 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.28] - 2026-11-29
+
+### Fixed
+- A destination with no TLS handshake and no payload to inspect was shown as "TLS/encrypted" in the HTML report and as `"encrypted": true` in the JSON. It now shows "unknown (not verified)", and `encrypted` is `null`.
+- The one-line verdict no longer says "encrypted cloud traffic" when some cloud traffic could not be checked. It says "TLS cloud traffic; some traffic with encryption not verified" instead.
+
+### Added
+- An info finding, "Encryption not verified", lists the destinations iotaudit could not check. It does not change the score.
+
+### Changed
+- In the JSON, `encrypted` is `true` only for TLS and `false` for plaintext. Custom-protocol, STUN and unchecked traffic are `null`. `encryption_kind` still has the detail.
+
 ## [0.1.27] - 2026-11-28
 
 ### Fixed

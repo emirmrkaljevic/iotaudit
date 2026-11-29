@@ -57,7 +57,7 @@ Skip the typed confirmation with `--i-own-this-network` once you already know th
 - HTML and PDF reports, CSV or Markdown export, and `--redact` when you want to share a report without local addresses.
 - Grades can go into Home Assistant over MQTT (`--ha-mqtt`, with discovery so sensors appear without YAML) or as a JSON file (`--ha-json`). See the [Home Assistant guide](docs/integrations/home-assistant.md).
 
-Current release is **0.1.27**. A [sample report](docs/examples/sample-report.html) and a short demo are on the [report page](docs/report.md). A full vulnerability feed is still on the [roadmap](ROADMAP.md).
+Current release is **0.1.28**. A [sample report](docs/examples/sample-report.html) and a short demo are on the [report page](docs/report.md). A full vulnerability feed is still on the [roadmap](ROADMAP.md).
 
 ![iotaudit auto demo (sample data)](docs/auto-demo.svg)
 
