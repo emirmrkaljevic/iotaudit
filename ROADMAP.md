@@ -118,5 +118,5 @@ smart TVs, speakers, robot vacuums, baby monitors.
 ## Distribution
 
 PyPI, MCP registries (official registry, Glama, Smithery, mcp.so), awesome lists
-(awesome-mcp-servers, awesome-iot, awesome-privacy, awesome-selfhosted), DEV.to write-ups,
+(awesome-mcp-servers, awesome-iot, awesome-privacy, awesome-selfhosted),
 r/homelab, r/privacy, r/selfhosted.
