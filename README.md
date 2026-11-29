@@ -80,16 +80,28 @@ Findings are indicators based on observed traffic, not proof of wrongdoing by an
 
 ## Docs
 
-- [Usage](docs/usage.md): install, `auto`, PDF, `diff`, cron, export, credcheck, UPnP, and the web UI
-- [Capture modes](docs/modes.md): ARP, hotspot, IPv6, and P2P video
-- [Reports](docs/report.md): sample report, PDF, sharing and redaction
-- [DNS that bypasses your resolver](docs/dns-bypass.md): hardcoded DNS, DNS-over-TLS, and DNS-over-HTTPS
-- [Device profiles and known-issue hints](docs/device-profiles.md): how a device is recognised and when a CVE hint changes the grade
-- [MCP server](docs/mcp.md): local stdio tools for the same audits
-- [Share results](docs/share-results.md): redact local addresses before you post a report
-- [Home Assistant](docs/integrations/home-assistant.md): MQTT or JSON grades in Home Assistant
-- [OpenWrt router captures](docs/integrations/openwrt.md): tcpdump on the router, then `iotaudit analyze`
-- [Web UI and phones](docs/integrations/phones.md): Android, iPhone, and `iotaudit web`
-- [Device pages](docs/devices/): typical traffic for common smart-home devices
-- [Sample report](docs/examples/sample-report.html): an anonymized HTML report with an A to F grade
-- [Changelog](CHANGELOG.md) and [roadmap](ROADMAP.md)
+**Getting started**
+
+- [Usage](docs/usage.md)
+- [Capture modes](docs/modes.md)
+- [MCP server](docs/mcp.md)
+
+**Results**
+
+- [Reports](docs/report.md)
+- [Sample report](docs/examples/sample-report.html)
+- [Share results](docs/share-results.md)
+- [Device profiles](docs/device-profiles.md)
+- [Device pages](docs/devices/README.md)
+- [DNS that bypasses your resolver](docs/dns-bypass.md)
+
+**Integrations**
+
+- [Home Assistant](docs/integrations/home-assistant.md)
+- [OpenWrt router captures](docs/integrations/openwrt.md)
+- [Web UI and phones](docs/integrations/phones.md)
+
+**Project**
+
+- [Changelog](CHANGELOG.md)
+- [Roadmap](ROADMAP.md)
