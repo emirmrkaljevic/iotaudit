@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.29] - 2026-11-30
+
+### Fixed
+- `iotaudit analyze` and `iotaudit capture` with `--device` stopped with "error: nmap not found" and wrote no report when nmap was not installed, because the port scan is on by default. After a live capture this threw the capture away. A failed scan (nmap missing, timeout, unreachable device, cut-off output) is now skipped with a message, the HTML and JSON reports are still written, and the report header says "port scan: skipped for" the device.
+- `iotaudit auto` no longer stops when an nmap scan times out or returns cut-off output. It skips the scan for that device like other scan errors.
+
 ## [0.1.28] - 2026-11-29
 
 ### Fixed

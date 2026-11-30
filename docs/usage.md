@@ -31,7 +31,7 @@ pip install "iotaudit[pdf]"
 pipx install "git+https://github.com/emirmrkaljevic/iotaudit"
 ```
 
-Capturing needs root (`sudo`). The optional port scan needs `nmap`.
+Capturing needs root (`sudo`). The optional port scan needs `nmap`. With `--device`, `capture` and `analyze` scan that device by default. If `nmap` is missing or the scan fails, iotaudit prints why, still writes the report without open-port results, and notes the skipped scan in the report header. Pass `--no-scan` to leave the scan out.
 
 ## Country database
 

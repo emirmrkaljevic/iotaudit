@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from jinja2 import TemplateError
@@ -19,15 +21,30 @@ from .pdf import PdfExtraMissing, write_pdf
 from .report import render_html
 from .upnp import RISKY_PORTS as RISKY
 
+# What a failed nmap run can raise: missing binary (RuntimeError), a public or
+# malformed address (ValueError), OS errors, a timeout, or cut-off XML output.
+SCAN_ERRORS = (RuntimeError, ValueError, OSError, subprocess.SubprocessError, ET.ParseError)
+
 
 def _finish(col, args, meta) -> int:
     scans = {}
     if getattr(args, "scan", False):
         from .scan import nmap_scan
 
+        skipped = []
         for ip in (args.device or []):
             print(f"Scanning {ip} with nmap...", file=sys.stderr)
-            scans[ip] = nmap_scan(ip)
+            try:
+                scans[ip] = nmap_scan(ip)
+            except SCAN_ERRORS as exc:
+                # A missing nmap or an unreachable device must not throw away a
+                # capture that already ran: report without open-port results.
+                print(f"Port scan skipped for {ip}: {exc}", file=sys.stderr)
+                skipped.append(ip)
+        if skipped:
+            print("The report has no open-port results for the skipped device(s). "
+                  "Pass --no-scan to leave the scan out.", file=sys.stderr)
+            meta = {**meta, "port_scan": "skipped for " + ", ".join(skipped)}
     upnp = None
     if getattr(args, "upnp", False):
         from .upnp import audit

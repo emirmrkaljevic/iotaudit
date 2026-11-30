@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 
@@ -376,7 +377,7 @@ def _scan_one(scan, ip: str) -> list:
     print(f"Scanning {ip} with nmap...", file=sys.stderr)
     try:
         return list(scan(ip) or [])
-    except (RuntimeError, ValueError, OSError) as exc:
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
         print(f"Port scan skipped for {ip}: {exc}", file=sys.stderr)
         return []
 
