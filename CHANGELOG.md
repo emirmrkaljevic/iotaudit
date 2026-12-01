@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.30] - 2026-12-01
+
+### Fixed
+- Domains learned from DNS answers ignored CNAME records. When a device asked for a name that pointed to a CDN (for example an analytics host served through CloudFront), the address was labelled only with the CDN name. Tracker checks and the organisation column then missed the service the device actually contacted. The address is now listed under every name in the CNAME chain of that answer, so trackers behind a CDN alias are reported.
+- When a destination matches both a service and a hosting network (for example a Tuya name on an AWS address), the organisation column now shows the service instead of picking one at random.
+
 ## [0.1.29] - 2026-11-30
 
 ### Fixed

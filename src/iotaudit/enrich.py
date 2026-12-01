@@ -69,12 +69,23 @@ def suffix_match(name: str, table) -> str | None:
     return None
 
 
+# Hosting and CDN networks. A service name (often seen through a CNAME) says more
+# about who the device talks to than the CDN edge it lands on.
+HOSTING_ORGS = {
+    "Amazon AWS", "Amazon CloudFront", "Akamai", "Cloudflare", "Microsoft Azure", "Alibaba Cloud",
+}
+
+
 def org_for(domains) -> str | None:
-    for d in domains:
+    hosting = None
+    for d in sorted(domains):
         k = suffix_match(d, DOMAIN_ORGS)
-        if k:
+        if not k:
+            continue
+        if DOMAIN_ORGS[k] not in HOSTING_ORGS:
             return DOMAIN_ORGS[k]
-    return None
+        hosting = hosting or DOMAIN_ORGS[k]
+    return hosting
 
 
 def is_tracker(domains) -> bool:

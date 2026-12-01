@@ -13,7 +13,7 @@ Each device gets an A-F grade and a one-line verdict. Open ports, public DNS (in
 
 The report also covers:
 
-- Who the device talks to: domains (DNS, TLS SNI, HTTP Host), IPs, country, organisation.
+- Who the device talks to: domains (DNS, TLS SNI, HTTP Host), IPs, country, organisation. When a DNS answer goes through a CNAME, the address is listed under the name the device asked for and under the CDN name it resolved to.
 - Encryption: plaintext HTTP, unencrypted TCP, old TLS, or high-entropy "custom" protocols.
 - An optional nmap port scan with risk notes, a read-only UPnP port-forward list, an idle-upload check, and a traffic timeline.
 - Offline known-issue hints when a banner matches a curated CVE. A hint changes the grade only in a narrow case; details are in [device profiles](device-profiles.md).

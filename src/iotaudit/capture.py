@@ -295,14 +295,45 @@ class Collector:
             name = dns.qd[0].qname.decode(errors="replace").rstrip(".")
             self.queries.setdefault(ip.src, set()).add(name.lower())
         elif dns.qr == 1 and dns.an:
-            for i in range(dns.ancount):
-                try:
-                    rr = dns.an[i]
-                except IndexError:
-                    break
-                if rr.type in (1, 28):
-                    name = rr.rrname.decode(errors="replace").rstrip(".").lower()
-                    self.dns.setdefault(str(rr.rdata), set()).add(name)
+            if isinstance(dns.an, list):  # Scapy 2.6+
+                records = list(dns.an)
+            else:
+                records = []
+                for i in range(dns.ancount or 0):
+                    try:
+                        records.append(dns.an[i])
+                    except IndexError:
+                        break
+            # CNAME target -> names that point at it, so an address reached through a
+            # CDN alias is also labelled with the name the device actually asked for.
+            alias_of: dict[str, set[str]] = {}
+            for rr in records:
+                if getattr(rr, "type", None) == 5:
+                    target = _dns_name(rr.rdata)
+                    if target:
+                        alias_of.setdefault(target, set()).add(_dns_name(rr.rrname))
+            for rr in records:
+                if getattr(rr, "type", None) in (1, 28):
+                    names = _cname_chain(_dns_name(rr.rrname), alias_of)
+                    self.dns.setdefault(str(rr.rdata), set()).update(n for n in names if n)
+
+
+def _dns_name(value) -> str:
+    if isinstance(value, bytes):
+        value = value.decode(errors="replace")
+    return str(value or "").rstrip(".").lower()
+
+
+def _cname_chain(name: str, alias_of: dict[str, set[str]]) -> set[str]:
+    """Return name plus every name that reaches it through CNAME records in one answer."""
+    seen = {name}
+    todo = [name]
+    while todo and len(seen) < 32:
+        for src in alias_of.get(todo.pop(), ()):
+            if src not in seen:
+                seen.add(src)
+                todo.append(src)
+    return seen
 
 
 def live(iface: str | None, seconds: int, collector: Collector,

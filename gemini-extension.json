@@ -1,6 +1,6 @@
 {
   "name": "iotaudit",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "description": "Audit your own smart-home devices locally: who they talk to, plaintext vs TLS, open ports, and an A-F grade with an HTML report.",
   "mcpServers": {
     "iotaudit": {
