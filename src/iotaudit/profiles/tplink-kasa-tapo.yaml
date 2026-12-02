@@ -1,0 +1,14 @@
+id: tplink-kasa-tapo
+name: TP-Link Kasa or Tapo plug, bulb or camera
+match:
+  domains: ["tplinkcloud.com", "tplinknbu.com", "tplinkra.com"]
+expected_domains: ["tplinkcloud.com", "tplinknbu.com", "tplinkra.com", "ntp.org"]
+expected_ports: [443, 123]
+notes: >
+  Based on public documentation and community captures: Kasa and Tapo
+  devices talk to TP-Link cloud hosts under tplinkcloud.com,
+  tplinknbu.com and tplinkra.com over TLS, plus NTP for time sync. The
+  profile attaches only when one of those cloud domains is seen, not on
+  a TP-Link MAC vendor alone, so a TP-Link router or access point is not
+  mistaken for a plug or camera. Regional host names vary, so only the
+  registered domain is listed.

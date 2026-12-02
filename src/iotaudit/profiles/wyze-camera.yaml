@@ -1,0 +1,15 @@
+id: wyze-camera
+name: Wyze camera or doorbell
+match:
+  domains: ["wyzecam.com", "wyze.com"]
+  hostnames: ["wyze"]
+expected_domains: ["wyzecam.com", "wyze.com", "iotcplatform.com", "amazonaws.com", "ntp.org"]
+expected_ports: [443, 123]
+notes: >
+  Based on public documentation and community captures: Wyze cameras use
+  HTTPS to wyzecam.com and wyze.com, a ThroughTek Kalay relay
+  (iotcplatform.com) for live view, and Amazon hosts for clips and
+  events, plus NTP. Live view relay traffic often runs over UDP on high
+  ports, so the port list is kept to the fixed ones. The profile attaches
+  on a Wyze domain or a hostname containing "wyze", not on generic
+  Amazon or Kalay traffic alone.

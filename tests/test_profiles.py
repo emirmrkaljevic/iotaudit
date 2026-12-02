@@ -123,3 +123,38 @@ def test_shelly_report_matches_hostname_when_cloud_is_off():
     )
     assert d["profile"] and "Shelly" in d["profile"]
     assert d["hostname"] == "shellyplus1-aabbcc"
+
+
+def test_tplink_wyze_eufy_profiles_load_and_match():
+    profiles = load_profiles()
+    ids = {p["id"] for p in profiles}
+    assert {"tplink-kasa-tapo", "wyze-camera", "eufy-security"} <= ids
+
+    tp = match_profile(_device(domains=["n-devs.tplinkcloud.com"]), profiles)
+    assert tp and tp["id"] == "tplink-kasa-tapo"
+    assert is_expected(["aps1-security.iot.i.tplinknbu.com"], tp) is True
+    assert is_expected(["tracker.example.com"], tp) is False
+
+    wyze = match_profile(_device(domains=["api.wyzecam.com"]), profiles)
+    assert wyze and wyze["id"] == "wyze-camera"
+    assert is_expected(["m1.iotcplatform.com"], wyze) is True
+
+    eufy = match_profile(_device(domains=["security-app.eufylife.com"]), profiles)
+    assert eufy and eufy["id"] == "eufy-security"
+
+
+def test_tplink_vendor_alone_does_not_attach_profile():
+    profiles = load_profiles()
+    prof = match_profile(_device(vendor="TP-LINK TECHNOLOGIES CO.,LTD.", domains=["example.org"]), profiles)
+    assert not prof or prof["id"] != "tplink-kasa-tapo"
+
+
+def test_generic_amazon_does_not_attach_wyze_or_eufy():
+    profiles = load_profiles()
+    prof = match_profile(_device(domains=["s3.amazonaws.com"]), profiles)
+    assert not prof or prof["id"] not in {"wyze-camera", "eufy-security", "ring-doorbell"}
+
+
+def test_wyze_matches_hostname_without_cloud():
+    prof = match_profile(_device(hostname="WYZE_CAKP2JFUS", domains=[]), load_profiles())
+    assert prof and prof["id"] == "wyze-camera"

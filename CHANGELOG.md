@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.31] - 2026-12-02
+
+### Added
+
+- Device profiles for TP-Link Kasa and Tapo plugs, bulbs and cameras, Wyze cameras, and eufy Security cameras. Each attaches on the vendor's cloud domain (Wyze also on a hostname containing "wyze"), so a TP-Link router or plain Amazon traffic does not pick up a camera profile, and destinations outside the vendor's usual cloud are flagged as unexpected.
+
 ## [0.1.30] - 2026-12-01
 
 ### Fixed

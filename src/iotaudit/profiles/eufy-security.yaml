@@ -1,0 +1,13 @@
+id: eufy-security
+name: eufy Security camera, doorbell or HomeBase
+match:
+  domains: ["eufylife.com"]
+expected_domains: ["eufylife.com", "amazonaws.com", "ntp.org"]
+expected_ports: [443, 123]
+notes: >
+  Based on public documentation and community captures: eufy Security
+  cameras, doorbells and HomeBase units talk to eufylife.com hosts over
+  TLS, with Amazon hosts used for notifications and media, plus NTP. The
+  vendor markets local storage, so steady upload to a destination outside
+  this list while nobody is watching is worth a closer look. The profile
+  attaches only when eufylife.com is seen, not on generic Amazon traffic.

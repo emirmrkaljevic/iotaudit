@@ -37,7 +37,7 @@ Remaining for v0.1.0:
 - [x] Bundled DB-IP Lite country database, plus `iotaudit geoip update` to fetch a newer monthly file (0.1.25)
 - [x] Report polish: per-device plain-English summary paragraph, destination country summary
   (0.1.5 also shows video / audio / telemetry / unknown as indicators with confidence)
-- [ ] PyPI release, MCP registry listing
+- [x] PyPI release, MCP registry listing
 
 ## v0.2: "What is it sending?" (traffic classification)
 
