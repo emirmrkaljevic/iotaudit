@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.32] - 2026-12-03
+
+### Fixed
+- `iotaudit analyze` and `iotaudit capture` wrote an empty report that only said "No devices observed" when the capture had no packets, no IP traffic, or no traffic from the `--device` address (for example after the router gave the device a new address). They now print a warning with the reason and list the local addresses that did send traffic, and the HTML report shows the same note at the top. A requested device that is missing next to others that were found gets its own warning.
+- `--fail-under` passed when no device was graded, so a script could treat an empty capture as a clean result. It now exits 1 with "no device was graded".
+
 ## [0.1.31] - 2026-12-02
 
 ### Added

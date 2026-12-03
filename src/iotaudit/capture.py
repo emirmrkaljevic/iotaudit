@@ -110,6 +110,11 @@ class Collector:
         self.ndp_neighbors: dict[str, str] = {}  # ipv6 -> MAC learned from NS/NA
         # HTTP Server, SSDP, and RTSP auth facts from packets already captured.
         self.service_banners: dict[str, list[dict]] = {}
+        # Packet counts, so an empty result can say why nothing was graded.
+        self.packets_seen = 0
+        self.packets_ipv4 = 0
+        self.packets_ipv6 = 0
+        self.local_sources: dict[str, int] = {}  # private IPv4 source -> packets
 
     def _wanted(self, ip: str) -> bool:
         return (ip in self.device_ips) if self.device_ips else is_private(ip)
@@ -124,12 +129,17 @@ class Collector:
 
         from .traffic import bucket_key
 
+        self.packets_seen += 1
         if IPv6 in pkt:
+            self.packets_ipv6 += 1
             self._add_v6(pkt)
             return
         if IP not in pkt:
             return
         ip = pkt[IP]
+        self.packets_ipv4 += 1
+        if is_private(ip.src) and not is_broadcast_or_multicast(ip.src):
+            self.local_sources[ip.src] = self.local_sources.get(ip.src, 0) + 1
         if Ether in pkt and is_private(ip.src):
             # Only learn MAC from the packet source, never from Ethernet dst
             # (dst is often the gateway/our NIC and would mis-label the device).
@@ -428,6 +438,48 @@ def _strip_pcapdroid(pkt):
         return clean, appname
     except Exception:  # noqa: BLE001
         return inner, appname
+
+
+def coverage_warnings(col: Collector, device_ips: Iterable[str] | None,
+                      graded_ips: Iterable[str]) -> list[str]:
+    """Plain-English reasons why a capture produced no device, or missed a requested one."""
+    graded = set(graded_ips)
+    wanted = [ip for ip in (device_ips or []) if ip]
+    seen = getattr(col, "packets_seen", 0)
+    v4 = getattr(col, "packets_ipv4", 0)
+    v6 = getattr(col, "packets_ipv6", 0)
+    if seen == 0:
+        return ["The capture contains no packets, so there is nothing to grade. "
+                "Check that the device was connected and in use while capturing."]
+    if v4 == 0 and v6 == 0:
+        return [f"The capture has {seen} packet(s), but none of them carry IPv4 or IPv6 "
+                "traffic. iotaudit cannot read Wi-Fi monitor-mode captures (encrypted 802.11 "
+                "frames) or other non-IP link types. Capture in hotspot or ARP mode instead."]
+    warnings: list[str] = []
+    missing = [ip for ip in wanted if ip not in graded]
+    if missing:
+        others = sorted(
+            ((ip, n) for ip, n in getattr(col, "local_sources", {}).items() if ip not in wanted),
+            key=lambda x: (-x[1], x[0]),
+        )[:5]
+        seen_note = ""
+        if others:
+            seen_note = (" Local addresses that did send traffic: "
+                         + ", ".join(f"{ip} ({n} packets)" for ip, n in others) + ".")
+        for ip in missing:
+            warnings.append(
+                f"No IPv4 traffic to or from {ip} was found in the capture, so it has no grade. "
+                "The device may have a new address (routers can hand out a different one after "
+                "a restart), or it was offline or idle." + seen_note
+            )
+    elif not graded:
+        if v4 == 0:
+            warnings.append("The capture has only IPv6 traffic. iotaudit grades devices by "
+                            "their IPv4 address, so there is no device to grade.")
+        else:
+            warnings.append("No IPv4 traffic from a local (private) address was found, "
+                            "so there is no device to grade.")
+    return warnings
 
 
 def from_pcap(path: str, collector: Collector, pcapdroid: bool | None = None) -> Collector:

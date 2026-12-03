@@ -46,6 +46,14 @@ def fail_under_exit(devices: list[dict], threshold: str | None) -> int:
     if not threshold:
         return 0
     worst = worst_grade(devices)
+    if worst is None:
+        # Nothing was graded (empty capture, wrong --device): a gate must not pass.
+        grade_worse_than(None, threshold)  # still rejects an unknown threshold
+        print(
+            f"error: no device was graded, so --fail-under {threshold} cannot pass",
+            file=sys.stderr,
+        )
+        return 1
     if grade_worse_than(worst, threshold):
         print(
             f"error: worst grade {worst} is worse than --fail-under {threshold}",

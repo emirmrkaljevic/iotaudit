@@ -13,7 +13,7 @@ from jinja2 import TemplateError
 
 from . import __version__
 from .analyze import build_devices, to_dict
-from .capture import Collector, build_bpf, from_pcap, live
+from .capture import Collector, build_bpf, coverage_warnings, from_pcap, live
 from .consent import require_consent
 from .diff import audit_from_devices, diff_audits, diff_results, format_diff, load_audit
 from .enrich import Geo
@@ -59,6 +59,11 @@ def _finish(col, args, meta) -> int:
     peer_labels = getattr(args, "_peer_labels", None) or {}
     devices = [to_dict(d) for d in build_devices(
         col, Geo(args.geoip), args.profiles, scans, peer_labels=peer_labels, upnp=upnp)]
+    warnings = coverage_warnings(col, args.device, [d["ip"] for d in devices])
+    for w in warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    if warnings:
+        meta = {**meta, "warnings": warnings}
     compare = getattr(args, "compare", None)
     previous = None
     compare_error = None
