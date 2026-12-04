@@ -17,6 +17,7 @@ from .capture import Collector, build_bpf, coverage_warnings, from_pcap, live
 from .consent import require_consent
 from .diff import audit_from_devices, diff_audits, diff_results, format_diff, load_audit
 from .enrich import Geo
+from .pcapcheck import truncation_warning
 from .pdf import PdfExtraMissing, write_pdf
 from .report import render_html
 from .upnp import RISKY_PORTS as RISKY
@@ -60,6 +61,11 @@ def _finish(col, args, meta) -> int:
     devices = [to_dict(d) for d in build_devices(
         col, Geo(args.geoip), args.profiles, scans, peer_labels=peer_labels, upnp=upnp)]
     warnings = coverage_warnings(col, args.device, [d["ip"] for d in devices])
+    source = meta.get("pcap_path")
+    if source:
+        cut = truncation_warning(source)
+        if cut:
+            warnings.append(cut)
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
     if warnings:
@@ -454,7 +460,7 @@ def cmd_analyze(args) -> int:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         print(f"error: cannot read {args.pcap}: {reason}", file=sys.stderr)
         return 1
-    return _finish(col, args, {"source": args.pcap})
+    return _finish(col, args, {"source": args.pcap, "pcap_path": args.pcap})
 
 
 def cmd_diff(args) -> int:

@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A capture file that ended in the middle of a packet (the capture was stopped while writing, the disk filled up, or the file was copied incompletely) still produced a normal looking report. Scapy only logs "packet has been truncated", and when the cut falls between records it says nothing. `iotaudit analyze` now checks the record headers of pcap and pcapng files and prints a warning that says how the file ends, and the HTML report shows the same note under "Check the capture." Gzip compressed captures are not checked.
+
 ## [0.1.34] - 2026-12-04
 
 ### Fixed
