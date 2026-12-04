@@ -330,6 +330,44 @@ def canon_ip(ip: str) -> str:
 _PUBLIC_DNS_CANON = {canon_ip(ip) for ip in PUBLIC_DNS}
 
 
+# Operator names for the public resolvers above. The bundled ASN table has no entry for
+# several anycast resolver ranges (for example Quad9 9.9.9.9), so the organisation column
+# in the report stayed empty for them.
+PUBLIC_DNS_ORGS = {
+    "Google Public DNS": (
+        "8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844",
+    ),
+    "Cloudflare": (
+        "1.1.1.1", "1.0.0.1", "1.1.1.2", "1.0.0.2", "1.1.1.3", "1.0.0.3",
+        "2606:4700:4700::1111", "2606:4700:4700::1001",
+        "2606:4700:4700::1112", "2606:4700:4700::1002",
+        "2606:4700:4700::1113", "2606:4700:4700::1003",
+    ),
+    "Quad9": (
+        "9.9.9.9", "149.112.112.112", "9.9.9.10", "149.112.112.10",
+        "2620:fe::fe", "2620:fe::9", "2620:fe::10", "2620:fe::fe:10",
+    ),
+    "Cisco OpenDNS": (
+        "208.67.222.222", "208.67.220.220", "2620:119:35::35", "2620:119:53::53",
+    ),
+    "AdGuard DNS": (
+        "94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff",
+    ),
+}
+
+
+def public_dns_org(ip: str | None) -> str | None:
+    """Operator name for a well-known public resolver IP, or None."""
+    if not ip:
+        return None
+    return _PUBLIC_DNS_ORG_BY_IP.get(canon_ip(ip))
+
+
+_PUBLIC_DNS_ORG_BY_IP = {
+    canon_ip(ip): org for org, ips in PUBLIC_DNS_ORGS.items() for ip in ips
+}
+
+
 def is_public_dns(ip: str | None) -> bool:
     """True if ip is a well-known public resolver (IPv4 or IPv6, any compression)."""
     if not ip:

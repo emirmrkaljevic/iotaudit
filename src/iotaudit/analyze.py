@@ -12,6 +12,7 @@ from .enrich import (
     is_tracker,
     mac_vendor,
     org_for,
+    public_dns_org,
     special_use_label,
     tag_encrypted_dns,
 )
@@ -102,6 +103,8 @@ def _enrich(d: Destination, geo: Geo, dns_map: dict) -> None:
         _asn, org = asn_org(d.ip)
         if org:
             d.org = org
+    if not d.org:
+        d.org = public_dns_org(d.ip)
     if is_cgnat(d.ip):
         d.org = d.org or "CGNAT / P2P peer"
         d.protocols.add("CGNAT-peer")

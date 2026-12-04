@@ -9,6 +9,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 - RTP media streams are now recognised. When at least 8 UDP payload samples to a destination carry RTP or RTCP headers (version 2, valid payload type), the destination gets the protocol label "RTP". If the rate and packet size look like video (sustained, large packets) the traffic pattern says video; small steady packets say audio; otherwise it says a media stream, audio or video. STUN, QUIC and DTLS do not match, and the wording stays an indicator, not proof.
 
+### Added
+
+- The organisation column now names the operator of well-known public DNS resolvers (Quad9, Cisco OpenDNS, AdGuard DNS, Google Public DNS, Cloudflare) when nothing else identified it. The bundled ASN table has no entry for several anycast resolver ranges, so for example 9.9.9.9 was shown with an empty organisation.
+
 ### Fixed
 
 - A public DNS resolver that a device reached both with plain DNS (port 53) and over DoH or DoT (443 or 853) was labelled plaintext as a whole, because plain DNS is unencrypted and the worst encryption result won. The report then showed a high "Unencrypted traffic to the internet" finding and could lower the grade. Plain DNS on port 53 is now applied after the other traffic to the same destination, so it only labels a destination that has no other traffic. A destination with plaintext on another port (for example HTTP on port 80) is still reported as unencrypted, and the separate "Hardcoded public DNS" finding is unchanged.
