@@ -30,6 +30,7 @@ class Flow:
     lan: bool = False  # destination is private LAN
     series: dict = field(default_factory=dict)  # epoch_bucket -> bytes
     payload_samples: list = field(default_factory=list)  # up to a few chunks for entropy
+    udp_header_samples: list = field(default_factory=list)  # first bytes of UDP payloads, for RTP
 
 
 @dataclass

@@ -121,6 +121,22 @@ def classify_traffic(bytes_total: int, duration_s: float, ports: set[int],
     evidence = {"bps": round(bps), "bytes": bytes_total, "duration_s": round(duration_s, 1),
                 "ports": sorted(ports), "protocols": sorted(protocols)}
     stun_only = (3478 in ports or "STUN/TURN" in protocols or "STUN" in protocols)
+    if "RTP" in protocols and not (554 in ports or 8554 in ports or "RTSP" in protocols):
+        rtp_evidence = {**evidence, "rtp": True}
+        if bps >= VIDEO_BPS and (avg_pkt or 0) >= 600:
+            return {"label": "video", "confidence": "medium",
+                    "detail": f"RTP media headers observed on UDP, ~{bps/1000:.0f} kbit/s with "
+                              "large packets. Indicator: looks like video, not proof.",
+                    "evidence": rtp_evidence}
+        if AUDIO_BPS <= bps < VIDEO_BPS and (avg_pkt or 999) < 400:
+            return {"label": "audio", "confidence": "low",
+                    "detail": f"RTP media headers observed on UDP, ~{bps/1000:.1f} kbit/s with "
+                              "small packets. Indicator: looks like audio, not proof.",
+                    "evidence": rtp_evidence}
+        return {"label": "audio+video", "confidence": "low",
+                "detail": "RTP media headers observed on UDP. Indicator: a media stream (audio "
+                          "or video); the rate does not say which.",
+                "evidence": rtp_evidence}
     if 554 in ports or 8554 in ports or "RTSP" in protocols:
         return {"label": "video", "confidence": "high",
                 "detail": "RTSP port observed. Indicator: looks like video, not proof of a stream.",
@@ -157,3 +173,41 @@ def merge_series(flows_series: list[dict[int, int]]) -> dict[int, int]:
         for k, v in s.items():
             out[k] += v
     return dict(out)
+
+
+_RTCP_PACKET_TYPES = frozenset(range(200, 212))
+
+
+def looks_like_rtp(payload: bytes) -> bool:
+    """RTP header check (RFC 3550): version 2, and a valid CSRC count length.
+    RTCP packets (types 200 to 211) share the same version bits and are accepted too."""
+    if len(payload) < 12:
+        return False
+    first = payload[0]
+    if first >> 6 != 2:
+        return False
+    cc = first & 0x0F
+    if len(payload) < 12 + 4 * cc:
+        return False
+    second = payload[1]
+    if second in _RTCP_PACKET_TYPES:
+        return True
+    # RTP payload type: the marker bit is free, 72 to 76 are reserved for RTCP clashes
+    pt = second & 0x7F
+    return pt < 72 or pt > 76
+
+
+def rtp_flow_stats(samples: list[bytes]) -> dict:
+    """How many payload samples look like RTP, and the distinct SSRC values seen."""
+    checked = 0
+    hits = 0
+    ssrcs = set()
+    for s in samples:
+        if len(s) < 12:
+            continue
+        checked += 1
+        if looks_like_rtp(s):
+            hits += 1
+            if s[1] not in _RTCP_PACKET_TYPES:
+                ssrcs.add(s[8:12])
+    return {"checked": checked, "hits": hits, "ssrcs": len(ssrcs)}

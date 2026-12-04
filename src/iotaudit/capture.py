@@ -289,6 +289,8 @@ class Collector:
             f.__dict__["series_in"][bucket] = f.__dict__["series_in"].get(bucket, 0) + nbytes
         if payload and len(f.payload_samples) < 8 and outbound:
             f.payload_samples.append(payload[:512])
+        if payload and proto == "udp" and len(f.udp_header_samples) < 40:
+            f.udp_header_samples.append(payload[:16])
         if payload and tls_probe and outbound and not lan:
             ver, sni = parse_client_hello(payload)
             if ver or sni:

@@ -26,7 +26,16 @@ from .grading import (
 from .hints import hints_for_device
 from .models import Destination, Device, TrafficClass
 from .profiles import is_expected, load_profiles, match_profile
-from .traffic import PATTERN_DISPLAY, classify_traffic, detect_bursts, encryption_verdict, merge_series
+from .traffic import (
+    PATTERN_DISPLAY,
+    classify_traffic,
+    detect_bursts,
+    encryption_verdict,
+    merge_series,
+    rtp_flow_stats,
+)
+
+RTP_MIN_SAMPLES = 8
 
 
 def _apply_flow(d: Destination, f) -> None:
@@ -46,6 +55,10 @@ def _apply_flow(d: Destination, f) -> None:
         d.protocols.add(PORT_LABELS[f.dport])
     if f.dport == 3478:
         d.protocols.add("STUN/TURN")
+    samples = getattr(f, "udp_header_samples", None)
+    if samples:
+        bucket = d.__dict__.setdefault("_udp_headers", [])
+        bucket.extend(samples[: max(0, 40 - len(bucket))])
 
     if f.tls or f.dport in (443, 8883, 853):
         ver = encryption_verdict(f.payload_samples, assumed_tls=True)
@@ -98,6 +111,11 @@ def _enrich(d: Destination, geo: Geo, dns_map: dict) -> None:
         d.protocols.add("special-use")
         d.__dict__.setdefault("looks_like", special_use_label(d.ip))
     d.tracker = is_tracker(d.domains)
+    headers = d.__dict__.get("_udp_headers") or []
+    if len(headers) >= RTP_MIN_SAMPLES:
+        stats = rtp_flow_stats(headers)
+        if stats["hits"] >= 0.9 * stats["checked"] and stats["ssrcs"] >= 1:
+            d.protocols.add("RTP")
     if d.series:
         duration = max(d.series) - min(d.series) + 10
         avg_pkt = (d.bytes_out / d.packets) if d.packets else None
