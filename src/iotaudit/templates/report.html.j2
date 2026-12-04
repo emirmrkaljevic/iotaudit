@@ -133,6 +133,8 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
   <p class="muted">No curated known-issue hint matched the banners observed.</p>
   {% endif %}
   <h3>Internet destinations</h3>
+  {% if not d.destinations %}<p class="muted">No internet destinations observed for this device in this capture.{% if d.lan_peers %} It only talked to addresses on the local network (see LAN peers below).{% endif %} This does not prove the device never contacts the internet: it may have been idle, or the capture may be short.</p>
+  {% else %}
   <table repeat="1"><thead><tr><th>Domain(s)</th><th>IP</th><th>Country</th><th>Organisation</th><th>Ports / proto</th><th>Bytes</th><th>Encryption</th><th>Class</th></tr></thead><tbody>
   {% for x in d.destinations %}<tr>
     <td>{{ x.domains|join(", ") or "none" }}{% if x.tracker %} <span class="tag">tracker</span>{% endif %}</td>
@@ -154,6 +156,7 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
         {% else %}none{% endif %}</td>
   </tr>{% endfor %}
   </tbody></table>
+  {% endif %}
   {% if d.lan_peers %}
   <h3>LAN peers (same Wi-Fi, often phone P2P video)</h3>
   <table repeat="1"><thead><tr><th>IP</th><th>Ports</th><th>Bytes</th><th>Class</th></tr></thead><tbody>
