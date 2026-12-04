@@ -1,0 +1,15 @@
+id: ecovacs-deebot
+name: Ecovacs Deebot robot vacuum
+match:
+  domains: ["ecouser.net", "ecovacs.com", "ecovacs.net"]
+expected_domains: ["ecouser.net", "ecovacs.com", "ecovacs.net", "ntp.org"]
+expected_ports: [443, 8883, 123]
+notes: >
+  Based on community documentation (the Bumper project and the sucks
+  protocol notes): Deebot vacuums and the Ecovacs Home app use HTTPS to
+  portal and API hosts under ecouser.net and ecovacs.com, load balancer
+  checks under ecovacs.net and ecouser.net, and MQTT over TLS (8883) to
+  hosts such as mq-ww.ecouser.net or jmq-ngiot-eu.dc.ww.ecouser.net.
+  Hosts named bigdata-*.ecovacs.com are documented as telemetry. Region
+  names in the host vary by country, so only the registered domains are
+  listed.

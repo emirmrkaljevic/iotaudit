@@ -76,8 +76,8 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     ("ipcam", "camera", 2), ("nest.com", "camera", 2),
     # robot vacuums
     ("roborock", "robot-vacuum", 3), ("irobot", "robot-vacuum", 3), ("neato", "robot-vacuum", 3),
-    ("ecovacs", "robot-vacuum", 3), ("roidmi", "robot-vacuum", 2), ("dreame", "robot-vacuum", 2),
-    ("viomi", "robot-vacuum", 2),
+    ("ecovacs", "robot-vacuum", 3), ("ecouser", "robot-vacuum", 3), ("roidmi", "robot-vacuum", 2),
+    ("dreame", "robot-vacuum", 2), ("viomi", "robot-vacuum", 2),
     # TVs / streamers
     ("samsungcloudsolution", "tv", 2), ("samsungotn", "tv", 2), ("samsungtv", "tv", 3),
     ("lgtvsdp", "tv", 3), ("lgtvcommon", "tv", 3), ("lgsmartplatform", "tv", 2),

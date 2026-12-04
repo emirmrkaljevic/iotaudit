@@ -158,3 +158,40 @@ def test_generic_amazon_does_not_attach_wyze_or_eufy():
 def test_wyze_matches_hostname_without_cloud():
     prof = match_profile(_device(hostname="WYZE_CAKP2JFUS", domains=[]), load_profiles())
     assert prof and prof["id"] == "wyze-camera"
+
+
+def test_meross_roborock_ecovacs_reolink_profiles_match_cloud_domain():
+    profiles = load_profiles()
+    ids = {p["id"] for p in profiles}
+    assert {"meross", "roborock", "ecovacs-deebot", "reolink-camera"} <= ids
+
+    meross = match_profile(_device(domains=["mqtt-eu.meross.com"]), profiles)
+    assert meross and meross["id"] == "meross"
+    assert is_expected(["iot.meross.com"], meross) is True
+    assert is_expected(["tracker.example.com"], meross) is False
+
+    rr = match_profile(_device(domains=["mqtt-eu.roborock.com"]), profiles)
+    assert rr and rr["id"] == "roborock"
+    assert is_expected(["euiot.roborock.com"], rr) is True
+
+    eco = match_profile(_device(domains=["jmq-ngiot-eu.dc.ww.ecouser.net"]), profiles)
+    assert eco and eco["id"] == "ecovacs-deebot"
+    assert is_expected(["eco-eu-api.ecovacs.com", "lb-eu.ecovacs.net"], eco) is True
+
+    reo = match_profile(_device(domains=["p2p3.reolink.com"]), profiles)
+    assert reo and reo["id"] == "reolink-camera"
+    assert is_expected(["home-cdn.reolink.us"], reo) is True
+    assert is_expected(["s3.amazonaws.com"], reo) is False
+
+
+def test_new_vendor_profiles_do_not_attach_on_generic_cloud():
+    profiles = load_profiles()
+    new = {"meross", "roborock", "ecovacs-deebot", "reolink-camera"}
+    for domains in (["s3.amazonaws.com"], ["pool.ntp.org"], ["example.org"]):
+        prof = match_profile(_device(vendor="Espressif Inc.", domains=domains), profiles)
+        assert not prof or prof["id"] not in new
+
+
+def test_old_roborock_on_xiaomi_cloud_keeps_xiaomi_profile():
+    prof = match_profile(_device(vendor="Xiaomi Communications", domains=["ot.io.mi.com"]), load_profiles())
+    assert prof and prof["id"] == "xiaomi-miio"

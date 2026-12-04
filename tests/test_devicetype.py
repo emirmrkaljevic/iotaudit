@@ -60,3 +60,8 @@ def test_build_devices_sets_device_type():
     d = to_dict(build_devices(col)[0])
     assert d["device_type"]["type"] == "robot-vacuum"
     assert "Looks like a Robot vacuum" in d["summary"]
+
+
+def test_type_ecovacs_ecouser_host_is_robot_vacuum():
+    r = identify_device_type(domains=["portal-ww.ecouser.net"])
+    assert r["type"] == "robot-vacuum"

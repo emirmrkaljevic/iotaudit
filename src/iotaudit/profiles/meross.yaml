@@ -1,0 +1,13 @@
+id: meross
+name: Meross smart plug, switch or garage door opener
+match:
+  domains: ["meross.com"]
+expected_domains: ["meross.com", "ntp.org"]
+expected_ports: [443, 2001, 123]
+notes: >
+  Based on public documentation and community captures: Meross devices
+  keep an MQTT over TLS session to the Meross cloud broker (iot.meross.com
+  or smart.meross.com on port 2001, regional hosts such as
+  mqtt-eu.meross.com on newer units), use HTTPS for the cloud API, and
+  NTP for time sync. Blocking NTP can break local control on some
+  models. The profile attaches only when a meross.com host is seen.

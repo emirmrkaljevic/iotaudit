@@ -1,0 +1,15 @@
+id: reolink-camera
+name: Reolink camera, doorbell or NVR
+match:
+  domains: ["reolink.com", "reolink.us"]
+expected_domains: ["reolink.com", "reolink.us", "ntp.org"]
+expected_ports: [443, 9999, 123]
+notes: >
+  Based on Reolink support and community moderator answers: for remote
+  viewing by UID the camera contacts P2P servers p2p0.reolink.com to
+  p2p15.reolink.com on UDP 9999, then media flows over random high UDP
+  ports, often through a relay on AWS or Azure that is reached by IP
+  address. Push notifications use pushx.reolink.com and firmware comes
+  from home-cdn.reolink.us. On the LAN, Reolink cameras commonly expose
+  9000 (client service), 80/443, RTSP 554, ONVIF 8000 and RTMP 1935. The
+  profile attaches only when a Reolink host is seen.

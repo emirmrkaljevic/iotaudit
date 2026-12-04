@@ -9,9 +9,9 @@ iotaudit tries to recognise what a device is from traffic, hostname, and MAC ven
 
 ## Bundled profiles
 
-The package ships YAML profiles for common consumer devices, including Tuya-based gadgets, Xiaomi / Mi Home, generic RTSP/ONVIF cameras, iotbing.com cloud cameras and feeders, Ring doorbells and cameras, Philips Hue bridges, Shelly devices, Sonoff / eWeLink switches, TP-Link Kasa and Tapo devices, Wyze cameras, and eufy Security cameras.
+The package ships YAML profiles for common consumer devices, including Tuya-based gadgets, Xiaomi / Mi Home, generic RTSP/ONVIF cameras, iotbing.com cloud cameras and feeders, Ring doorbells and cameras, Philips Hue bridges, Shelly devices, Sonoff / eWeLink switches, TP-Link Kasa and Tapo devices, Wyze cameras, eufy Security cameras, Meross plugs and switches, Roborock and Ecovacs Deebot robot vacuums, and Reolink cameras.
 
-A profile can match on a cloud domain, a distinctive vendor, or a hostname (for example a Shelly whose default name still starts with `shelly`, even when cloud is disabled). Generic Amazon traffic alone does not attach the Ring, Wyze or eufy profiles, a TP-Link MAC vendor alone does not attach the Kasa/Tapo profile (so a TP-Link router is not mistaken for a plug), and a Signify vendor alone does not attach the Hue profile.
+A profile can match on a cloud domain, a distinctive vendor, or a hostname (for example a Shelly whose default name still starts with `shelly`, even when cloud is disabled). Generic Amazon traffic alone does not attach the Ring, Wyze, eufy or Reolink profiles, a TP-Link MAC vendor alone does not attach the Kasa/Tapo profile (so a TP-Link router is not mistaken for a plug), and a Signify vendor alone does not attach the Hue profile.
 
 Once a profile matches, destinations outside its usual cloud are flagged as unexpected. Saved audits and the HTML report include the hostname when it is known; `--redact` still replaces it.
 
@@ -31,7 +31,7 @@ Short public-documentation pages for typical destinations:
 
 The published versions of those pages live at [the docs site](https://emirmrkaljevic.github.io/iotaudit/).
 
-Current release is 0.1.32. 0.1.31 added the TP-Link Kasa/Tapo, Wyze and eufy Security profiles. 0.1.22 added the Ring, Hue, Shelly and Sonoff/eWeLink profiles and hostname matching.
+Current release is 0.1.33. 0.1.33 added the Meross, Roborock, Ecovacs Deebot and Reolink profiles. 0.1.31 added the TP-Link Kasa/Tapo, Wyze and eufy Security profiles. 0.1.22 added the Ring, Hue, Shelly and Sonoff/eWeLink profiles and hostname matching.
 
 
 ## Submit a profile

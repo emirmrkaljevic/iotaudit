@@ -1,3 +1,3 @@
 """iotaudit - audit your own smart-home devices."""
 
-__version__ = "0.1.32"
+__version__ = "0.1.33"

@@ -3,6 +3,16 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.33] - 2026-12-04
+
+### Added
+
+- Device profiles for Meross plugs and switches, Roborock robot vacuums, Ecovacs Deebot robot vacuums, and Reolink cameras and NVRs. Each attaches only on the vendor's cloud domain (meross.com, roborock.com, ecouser.net or ecovacs.com, reolink.com), so plain Amazon or NTP traffic does not pick one up, and an older Roborock on the Xiaomi cloud keeps the Xiaomi profile.
+
+### Fixed
+
+- A Deebot that only talks to ecouser.net hosts is now guessed as a robot vacuum. The device type guess only knew the ecovacs name.
+
 ## [0.1.32] - 2026-12-03
 
 ### Fixed

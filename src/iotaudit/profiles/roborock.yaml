@@ -1,0 +1,15 @@
+id: roborock
+name: Roborock robot vacuum (Roborock app)
+match:
+  domains: ["roborock.com"]
+expected_domains: ["roborock.com", "ntp.org"]
+expected_ports: [443, 8883, 123, 58867]
+notes: >
+  Based on public documentation (Home Assistant and the python-roborock
+  library): vacuums paired with the Roborock app use MQTT over TLS on
+  port 8883 to regional brokers such as mqtt-eu.roborock.com, and HTTPS
+  to hosts such as euiot.roborock.com and api-eu.roborock.com. Local
+  control uses TCP 58867 and UDP 58866 on the LAN. Older models paired
+  with the Mi Home app talk to the Xiaomi cloud instead and match the
+  Xiaomi profile. The profile attaches only when a roborock.com host is
+  seen.
