@@ -70,7 +70,7 @@ def test_shelly_matches_hostname_without_cloud():
 def test_sonoff_does_not_steal_tuya():
     profiles = load_profiles()
     tuya = match_profile(_device(vendor="Tuya Smart", domains=["m2.tuyaeu.com"]), profiles)
-    assert tuya and tuya["id"] in {"tuya-generic", "imipaw-pettech-feeder"}
+    assert tuya and tuya["id"] == "tuya-generic"
     sonoff = match_profile(_device(vendor="SHENZHEN Coolkit Technology", domains=["eu-dispa.ewelink.cc"]), profiles)
     assert sonoff and sonoff["id"] == "sonoff-ewelink"
     # Espressif vendor with no eWeLink/Tuya domain is not labelled Sonoff
@@ -195,3 +195,37 @@ def test_new_vendor_profiles_do_not_attach_on_generic_cloud():
 def test_old_roborock_on_xiaomi_cloud_keeps_xiaomi_profile():
     prof = match_profile(_device(vendor="Xiaomi Communications", domains=["ot.io.mi.com"]), load_profiles())
     assert prof and prof["id"] == "xiaomi-miio"
+
+
+def test_profile_tie_prefers_distinguishing_evidence_then_generic():
+    profiles = load_profiles()
+    assert [p["id"] for p in profiles] == [p["id"] for p in load_profiles()]
+    # Tuya cloud only: the IMIPAW profile lists the same entries, so the generic profile wins
+    cases = (("Tuya Smart", ["m2.tuyaeu.com"]), ("Tuya Smart", []), ("Espressif Inc.", ["a1.tuyaus.com"]))
+    for vendor, domains in cases:
+        prof = match_profile(_device(vendor=vendor, domains=domains), profiles)
+        assert prof and prof["id"] == "tuya-generic", (vendor, domains)
+    # smart321.com is IMIPAW evidence the generic profile does not list, so the feeder profile wins
+    feeder = match_profile(_device(vendor="Tuya Smart", domains=["m2.tuyaeu.com", "www.smart321.com"]), profiles)
+    assert feeder and feeder["id"] == "imipaw-pettech-feeder"
+    # iotbing.com still wins for a Tuya-module device on the iotbing cloud
+    bing = match_profile(_device(vendor="Tuya Smart", domains=["api.iotbing.com", "m2.tuyaeu.com"]), profiles)
+    assert bing and bing["id"] == "iotbing-cloud"
+
+
+def test_profile_tie_does_not_depend_on_file_order():
+    profiles = load_profiles()
+    devices = [
+        _device(vendor="Tuya Smart", domains=["m2.tuyaeu.com"]),
+        _device(vendor="Espressif Inc."),
+        _device(vendor="Tuya Smart", domains=["m2.tuyaeu.com", "www.smart321.com"]),
+    ]
+    for dev in devices:
+        forward = match_profile(dev, profiles)
+        backward = match_profile(dev, list(reversed(profiles)))
+        assert forward and backward and forward["id"] == backward["id"]
+    # two brand profiles with the same evidence fall back to the lowest id
+    a = {"id": "brand-b", "match": {"domains": ["example-cloud.com"]}}
+    b = {"id": "brand-a", "match": {"domains": ["example-cloud.com"]}}
+    dev = _device(domains=["api.example-cloud.com"])
+    assert match_profile(dev, [a, b])["id"] == match_profile(dev, [b, a])["id"] == "brand-a"

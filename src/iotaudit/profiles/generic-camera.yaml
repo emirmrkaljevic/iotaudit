@@ -1,4 +1,5 @@
 id: generic-ip-camera
+generic: true
 name: Generic IP camera (RTSP/ONVIF)
 match:
   mac_vendors: ["Reecam", "Amcrest", "Hikvision", "Dahua"]

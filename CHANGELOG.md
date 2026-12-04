@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.34] - 2026-12-04
+
+### Fixed
+
+- Profile matching depended on file order when two profiles scored the same. A plain Tuya device with only Tuya cloud traffic could be labelled as an IMIPAW pet feeder, depending on how the file system listed the profile files. Profiles now load in a fixed order, and on a tie a brand profile wins only with evidence of its own (for example smart321.com for the IMIPAW feeder). Otherwise the generic profile (tuya-generic, generic-ip-camera) wins, then the lowest profile id.
+
 ## [0.1.33] - 2026-12-04
 
 ### Added

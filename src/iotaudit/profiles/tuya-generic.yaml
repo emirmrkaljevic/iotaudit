@@ -1,4 +1,5 @@
 id: tuya-generic
+generic: true
 name: Tuya-based smart device (pet feeders, plugs, bulbs, cameras)
 match:
   mac_vendors: ["Tuya", "Espressif"]
