@@ -7,6 +7,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- A public DNS resolver that a device reached both with plain DNS (port 53) and over DoH or DoT (443 or 853) was labelled plaintext as a whole, because plain DNS is unencrypted and the worst encryption result won. The report then showed a high "Unencrypted traffic to the internet" finding and could lower the grade. Plain DNS on port 53 is now applied after the other traffic to the same destination, so it only labels a destination that has no other traffic. A destination with plaintext on another port (for example HTTP on port 80) is still reported as unencrypted, and the separate "Hardcoded public DNS" finding is unchanged.
 - A capture file that ended in the middle of a packet (the capture was stopped while writing, the disk filled up, or the file was copied incompletely) still produced a normal looking report. Scapy only logs "packet has been truncated", and when the cut falls between records it says nothing. `iotaudit analyze` now checks the record headers of pcap and pcapng files and prints a warning that says how the file ends, and the HTML report shows the same note under "Check the capture." Gzip compressed captures are not checked.
 
 ## [0.1.34] - 2026-12-04

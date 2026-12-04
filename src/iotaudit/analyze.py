@@ -69,9 +69,13 @@ def _apply_flow(d: Destination, f) -> None:
     order = {"plaintext": 0, "unknown": 1, "custom-encryption": 2, "stun": 3, "tls": 4}
     prev = d.encryption_kind
     if prev is None or order.get(ver["kind"], 9) < order.get(prev, 9):
-        d.encryption_kind = ver["kind"]
-        d.encryption_detail = ver["detail"]
-        d.readable_fraction = ver.get("readable_fraction")
+        # Plain DNS on port 53 is unencrypted by design and already has its own
+        # finding. It must not turn the whole destination (for example the same
+        # public resolver reached over DoH or DoT on 443 or 853) into plaintext.
+        if not (f.dport == 53 and ver["kind"] == "plaintext" and prev is not None):
+            d.encryption_kind = ver["kind"]
+            d.encryption_detail = ver["detail"]
+            d.readable_fraction = ver.get("readable_fraction")
     # Only a TLS handshake (or a TLS port) counts as encrypted. Custom protocols,
     # STUN signalling and flows with no payload to inspect stay unverified (None).
     d.encrypted = {"tls": True, "plaintext": False}.get(d.encryption_kind)
@@ -144,6 +148,7 @@ def build_devices(
     from .capture import is_broadcast_or_multicast
 
     all_flows = list(col.flows.values()) + list(getattr(col, "lan_flows", {}).values())
+    dns_flows: list = []
     for f in all_flows:
         dest = ensure(f.src)
         if f.lan and is_broadcast_or_multicast(f.dst):
@@ -157,6 +162,14 @@ def build_devices(
             continue
         bucket = dest.lan_peers if f.lan else dest.destinations
         d = bucket.setdefault(f.dst, Destination(ip=f.dst, lan=f.lan))
+        # Apply plain DNS (port 53) flows last, so their expected plaintext only
+        # labels a destination that has no other traffic to judge.
+        if f.dport == 53:
+            dns_flows.append((d, f))
+        else:
+            _apply_flow(d, f)
+
+    for d, f in dns_flows:
         _apply_flow(d, f)
 
     for ip, qs in col.queries.items():
