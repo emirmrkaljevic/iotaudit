@@ -115,6 +115,8 @@ class Collector:
         self.packets_ipv4 = 0
         self.packets_ipv6 = 0
         self.local_sources: dict[str, int] = {}  # private IPv4 source -> packets
+        self.hostnames: dict[str, str] = {}  # ip -> name learned from mDNS or DHCP
+        self._mac_hostnames: dict[str, str] = {}  # mac -> name from DHCP, applied once the IP is known
 
     def _wanted(self, ip: str) -> bool:
         return (ip in self.device_ips) if self.device_ips else is_private(ip)
@@ -144,8 +146,11 @@ class Collector:
             # Only learn MAC from the packet source, never from Ethernet dst
             # (dst is often the gateway/our NIC and would mis-label the device).
             self.macs.setdefault(ip.src, pkt[Ether].src.lower())
+            self._apply_mac_hostname(ip.src, pkt[Ether].src)
         if DNS in pkt:
             self._dns(pkt[DNS], ip)
+            self._learn_mdns_names(pkt[DNS])
+        self._learn_dhcp(pkt)
         l4 = pkt[TCP] if TCP in pkt else pkt[UDP] if UDP in pkt else None
         if l4 is None:
             return
@@ -330,6 +335,96 @@ class Collector:
                     self.dns.setdefault(str(rr.rdata), set()).update(n for n in names if n)
 
 
+    def hostname_for(self, ip: str, mac: str | None = None) -> str | None:
+        """Return a hostname learned from the capture, or None."""
+        if ip in self.hostnames:
+            return self.hostnames[ip]
+        from .enrich import normalize_mac
+
+        key = normalize_mac(mac) or (mac.lower() if mac else None) or normalize_mac(self.macs.get(ip))
+        if key:
+            return self._mac_hostnames.get(key)
+        return None
+
+    def _apply_mac_hostname(self, ip: str, mac: str | None) -> None:
+        from .enrich import normalize_mac
+
+        key = normalize_mac(mac)
+        if not key or ip in self.hostnames:
+            return
+        name = self._mac_hostnames.get(key)
+        if name:
+            self.hostnames[ip] = name
+
+    def _record_hostname(self, ip: str | None, name: str | None) -> None:
+        if not ip or not name:
+            return
+        try:
+            from ipaddress import ip_address
+
+            addr = ip_address(ip)
+        except ValueError:
+            return
+        if addr.is_unspecified or addr.is_multicast or addr.is_loopback:
+            return
+        if not (addr.is_private or addr.is_link_local):
+            return
+        if ip not in self.hostnames or _better_hostname(name, self.hostnames[ip]):
+            self.hostnames[ip] = name
+
+    def _learn_mdns_names(self, dns) -> None:
+        """A and AAAA records in mDNS advertise a device name for a local address."""
+        for rr in _dns_sections(dns):
+            if getattr(rr, "type", None) not in (1, 28):
+                continue
+            name = _device_hostname(_dns_name(rr.rrname))
+            ip = str(getattr(rr, "rdata", "") or "")
+            if name and ip:
+                self._record_hostname(ip, name)
+
+    def _learn_dhcp(self, pkt) -> None:
+        """DHCP hostname (option 12) on a request or ACK, keyed by leased IP or MAC."""
+        from scapy.layers.dhcp import BOOTP, DHCP
+        from scapy.layers.l2 import Ether
+
+        if DHCP not in pkt:
+            return
+        name = None
+        for item in pkt[DHCP].options or []:
+            if isinstance(item, tuple) and item and item[0] == "hostname" and item[1]:
+                raw = item[1]
+                if isinstance(raw, bytes):
+                    raw = raw.decode("utf-8", "replace")
+                name = _device_hostname(str(raw).strip().rstrip("."))
+                break
+        if not name:
+            return
+        yiaddr = ""
+        chaddr = b""
+        if BOOTP in pkt:
+            yiaddr = str(getattr(pkt[BOOTP], "yiaddr", "") or "")
+            chaddr = bytes(getattr(pkt[BOOTP], "chaddr", b"") or b"")
+        if yiaddr:
+            self._record_hostname(yiaddr, name)
+        src = ""
+        if pkt.haslayer("IP"):
+            src = str(pkt["IP"].src)
+            self._record_hostname(src, name)
+        mac = None
+        if chaddr and any(chaddr):
+            mac = ":".join(f"{b:02x}" for b in chaddr[:6])
+        elif Ether in pkt:
+            mac = pkt[Ether].src
+        if mac:
+            from .enrich import normalize_mac
+
+            key = normalize_mac(mac)
+            if key and (key not in self._mac_hostnames or _better_hostname(name, self._mac_hostnames[key])):
+                self._mac_hostnames[key] = name
+            if src:
+                self._apply_mac_hostname(src, mac)
+
+
 def _dns_name(value) -> str:
     if isinstance(value, bytes):
         value = value.decode(errors="replace")
@@ -484,6 +579,7 @@ def coverage_warnings(col: Collector, device_ips: Iterable[str] | None,
     return warnings
 
 
+
 def from_pcap(path: str, collector: Collector, pcapdroid: bool | None = None) -> Collector:
     """Read a pcap/pcapng. PCAPdroid captures (Android) are detected automatically: the bogus
     Ethernet header + per-packet trailer are stripped, and app names are recorded in
@@ -510,3 +606,50 @@ def from_pcap(path: str, collector: Collector, pcapdroid: bool | None = None) ->
                     pkt = clean
             collector.add(pkt)
     return collector
+
+
+def _dns_sections(dns):
+    """Yield resource records from the answer, authority and additional sections."""
+    sections = (
+        (getattr(dns, "an", None), getattr(dns, "ancount", 0)),
+        (getattr(dns, "ns", None), getattr(dns, "nscount", 0)),
+        (getattr(dns, "ar", None), getattr(dns, "arcount", 0)),
+    )
+    for rr, count in sections:
+        if not rr:
+            continue
+        if isinstance(rr, list):
+            yield from rr
+            continue
+        for i in range(count or 0):
+            try:
+                yield rr[i]
+            except IndexError:
+                break
+
+
+def _device_hostname(name: str) -> str | None:
+    """Accept a local device name (foo.local or a single label), not a service or public name."""
+    name = (name or "").strip().rstrip(".").lower()
+    if not name or name == "local" or name.startswith("_"):
+        return None
+    labels = [part for part in name.split(".") if part]
+    if not labels or labels[0].startswith("_"):
+        return None
+    if name.endswith(".local"):
+        return name
+    if len(labels) == 1:
+        return name
+    return None
+
+
+def _better_hostname(new: str, old: str) -> bool:
+    """Prefer a .local name, then the shorter one, then alphabetical order."""
+    new_local = new.endswith(".local")
+    old_local = old.endswith(".local")
+    if new_local != old_local:
+        return new_local
+    if len(new) != len(old):
+        return len(new) < len(old)
+    return new < old
+

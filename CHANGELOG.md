@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- `iotaudit analyze` now reads a device hostname from the capture when one is advertised. An mDNS A or AAAA record such as feeder.local, or a DHCP hostname (option 12) on a request or ACK, is shown on the device in the report. A name supplied by `iotaudit auto` or a known-device list is kept. Service names such as _http._tcp.local are ignored.
+
 ### Fixed
 
 - A gzip compressed capture (`.pcap.gz` or `.pcapng.gz`) that was cut off produced a normal looking report with no warning, because the cut-off check only walked uncompressed files. `iotaudit analyze` now decompresses the file and checks the record headers the same way, and also reports a gzip member that ends early (for example a copy that lost its trailer).

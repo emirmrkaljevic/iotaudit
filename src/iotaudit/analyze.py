@@ -213,6 +213,8 @@ def build_devices(
             dev.__dict__["looks_like"] = item["looks_like"]
 
     for dest in devices.values():
+        if not dest.hostname:
+            dest.hostname = col.hostname_for(dest.ip, dest.mac)
         dest.vendor = mac_vendor(dest.mac)
         for d in list(dest.destinations.values()) + list(dest.lan_peers.values()):
             _enrich(d, geo, col.dns)
