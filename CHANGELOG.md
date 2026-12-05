@@ -3,7 +3,7 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.37] - 2026-12-05
 
 ### Added
 

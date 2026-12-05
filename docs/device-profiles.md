@@ -9,13 +9,13 @@ iotaudit tries to recognise what a device is from traffic, hostname, and MAC ven
 
 ## Bundled profiles
 
-The package ships YAML profiles for common consumer devices, including Tuya-based gadgets, Xiaomi / Mi Home, generic RTSP/ONVIF cameras, iotbing.com cloud cameras and feeders, Ring doorbells and cameras, Philips Hue bridges, Shelly devices, Sonoff / eWeLink switches, TP-Link Kasa and Tapo devices, Wyze cameras, eufy Security cameras, Meross plugs and switches, Roborock and Ecovacs Deebot robot vacuums, Reolink cameras, Blink cameras and Sync Modules, Google Nest cameras and thermostats, Arlo cameras and base stations, and Govee lights.
+The package ships YAML profiles for common consumer devices, including Tuya-based gadgets, Xiaomi / Mi Home, generic RTSP/ONVIF cameras, iotbing.com cloud cameras and feeders, Ring doorbells and cameras, Philips Hue bridges, Shelly devices, Sonoff / eWeLink switches, TP-Link Kasa and Tapo devices, Wyze cameras, eufy Security cameras, Meross plugs and switches, Roborock and Ecovacs Deebot robot vacuums, Reolink cameras, Blink cameras and Sync Modules, Google Nest cameras and thermostats, Arlo cameras and base stations, Govee lights, WiZ lights, and Sonos speakers.
 
-A profile can match on a cloud domain, a distinctive vendor, or a hostname (for example a Shelly whose default name still starts with `shelly`, even when cloud is disabled). Generic Amazon traffic alone does not attach the Ring, Blink, Arlo, Govee, Wyze, eufy or Reolink profiles, Google traffic alone does not attach the Nest profile (it needs a nest.com or dropcam.com host), a TP-Link MAC vendor alone does not attach the Kasa/Tapo profile (so a TP-Link router is not mistaken for a plug), and a Signify vendor alone does not attach the Hue profile.
+A profile can match on a cloud domain, a distinctive vendor, or a hostname (for example a Shelly whose default name still starts with `shelly`, even when cloud is disabled). Generic Amazon traffic alone does not attach the Ring, Blink, Arlo, Govee, Wyze, eufy or Reolink profiles, Google traffic alone does not attach the Nest profile (it needs a nest.com or dropcam.com host), Spotify traffic alone does not attach the Sonos profile, a TP-Link MAC vendor alone does not attach the Kasa/Tapo profile (so a TP-Link router is not mistaken for a plug), and a Signify vendor alone does not attach the Hue or WiZ profile.
 
 When two profiles score the same, a brand profile wins only with evidence of its own, such as a domain the other profile does not list. A plain Tuya device with only Tuya cloud traffic gets the generic Tuya profile, and the IMIPAW feeder profile needs its smart321.com domain. Otherwise the generic profile wins, then the lowest profile id, so the result does not depend on the order of the profile files.
 
-Once a profile matches, destinations outside its usual cloud are flagged as unexpected. Saved audits and the HTML report include the hostname when it is known; `--redact` still replaces it.
+Once a profile matches, destinations outside its usual cloud are flagged as unexpected. Saved audits and the HTML report include the hostname when it is known, including a name advertised in the capture via mDNS or DHCP; `--redact` still replaces it.
 
 iotaudit also has a broader device-type guess (camera, plug, hub, and so on) from ports, mDNS, and destination names, with a confidence. That guess is an indicator, not a model claim. A destination hint that names a domain (for example ring.com) only counts for that domain and its subdomains, so monitoring.com is not read as Ring, and short hostname hints such as nas or echo have to start a word of the hostname.
 
@@ -33,7 +33,7 @@ Short public-documentation pages for typical destinations:
 
 The published versions of those pages live at [the docs site](https://emirmrkaljevic.github.io/iotaudit/).
 
-Current release is 0.1.36. 0.1.36 added the Blink, Google Nest, Arlo and Govee profiles. 0.1.34 made profile matching deterministic when two profiles score the same. 0.1.33 added the Meross, Roborock, Ecovacs Deebot and Reolink profiles. 0.1.31 added the TP-Link Kasa/Tapo, Wyze and eufy Security profiles. 0.1.22 added the Ring, Hue, Shelly and Sonoff/eWeLink profiles and hostname matching.
+Current release is 0.1.37. 0.1.37 added the WiZ light and Sonos speaker profiles. 0.1.36 added the Blink, Google Nest, Arlo and Govee profiles. 0.1.34 made profile matching deterministic when two profiles score the same. 0.1.33 added the Meross, Roborock, Ecovacs Deebot and Reolink profiles. 0.1.31 added the TP-Link Kasa/Tapo, Wyze and eufy Security profiles. 0.1.22 added the Ring, Hue, Shelly and Sonoff/eWeLink profiles and hostname matching.
 
 
 ## Submit a profile

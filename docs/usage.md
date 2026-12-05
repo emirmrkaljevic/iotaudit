@@ -13,7 +13,7 @@ Each device gets an A-F grade and a one-line verdict. Open ports, public DNS (in
 
 The report also covers:
 
-- Who the device talks to: domains (DNS, TLS SNI, HTTP Host), IPs, country, organisation. When a DNS answer goes through a CNAME, the address is listed under the name the device asked for and under the CDN name it resolved to.
+- Who the device talks to: domains (DNS, TLS SNI, HTTP Host), IPs, country, organisation. When a DNS answer goes through a CNAME, the address is listed under the name the device asked for and under the CDN name it resolved to. The report also lists the DNS names a device asked a resolver for, including names that never appear as a later destination. A hostname advertised in the capture (an mDNS A or AAAA record such as feeder.local, or a DHCP hostname) is shown on the device when one was not already supplied by `iotaudit auto` or a known-device list.
 - Encryption: plaintext HTTP, unencrypted TCP, old TLS, or high-entropy "custom" protocols. Plain DNS on port 53 is unencrypted by design and has its own finding, so it does not make a destination that also uses DoH or DoT on another port look unencrypted.
 - Media streams: UDP traffic whose packets carry RTP or RTCP headers is labelled "RTP", with a video, audio, or media stream indicator.
 - An optional nmap port scan with risk notes, a read-only UPnP port-forward list, an idle-upload check, and a traffic timeline.
@@ -94,7 +94,7 @@ iotaudit analyze capture.pcap --device 192.168.1.50 --json results.json --out re
 
 The report lands at `./iotaudit-report.html` with a matching `.json` next to it, unless you pass `--out` and `--json`.
 
-If a pcap or pcapng file ends in the middle of a packet or a record header (the capture was stopped while writing, or the file was copied incompletely), `iotaudit analyze` prints a warning that says how the file ends, and the HTML report shows the same note under "Check the capture." The packets before the cut are still analysed. Gzip compressed captures are not checked for this.
+If a pcap or pcapng file ends in the middle of a packet or a record header (the capture was stopped while writing, or the file was copied incompletely), `iotaudit analyze` prints a warning that says how the file ends, and the HTML report shows the same note under "Check the capture." The packets before the cut are still analysed. The same check applies to gzip compressed captures (`.pcap.gz` or `.pcapng.gz`), including a gzip member that ends early.
 
 A full walk-through for a capture taken on an OpenWrt router is in the [OpenWrt guide](integrations/openwrt.md).
 
