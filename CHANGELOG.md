@@ -3,6 +3,18 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.36] - 2026-12-05
+
+### Added
+
+- Device profiles for Blink cameras and Sync Modules, Google Nest cameras, doorbells and thermostats, Arlo cameras and base stations, and Govee lights. Each attaches only on the vendor's cloud domain (immedia-semi.com, blinkforhome.com or blink.com; nest.com or dropcam.com; arlo.com or arlo.netgear.com; govee.com), so plain Amazon, Google or AWS IoT traffic does not pick one up, and destinations outside the vendor's usual cloud are flagged as unexpected. The device type guess also knows these domains.
+
+### Fixed
+
+- The device type guess matched destination hints as plain substrings. Traffic to monitoring.com counted as Ring and made a device look like a camera, honest.com counted as Nest, and canonical.com (Ubuntu updates) made a computer look like a printer. A hint that names a domain now only matches that domain and its subdomains.
+- Short hostname hints matched inside other words, so a hostname such as jonas-laptop was guessed as a NAS. The hints nas, echo, ipad, imac and roku now have to start a word of the hostname (nas01 and ds-nas still match).
+- The WiZ bulb domain hint never matched wizconnected.com and now does.
+
 ## [0.1.35] - 2026-12-04
 
 ### Added
