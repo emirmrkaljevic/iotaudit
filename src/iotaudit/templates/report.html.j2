@@ -132,6 +132,11 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
   {% elif d.known_issue_hints is defined and d.open_ports %}
   <p class="muted">No curated known-issue hint matched the banners observed.</p>
   {% endif %}
+  {% if d.dns_queries %}
+  <h3>DNS queries</h3>
+  <p class="muted">Names this device asked a resolver for in this capture. Some may also appear as destinations; a name that does not is still useful, because the device looked it up even if no later traffic to it was captured.</p>
+  <p>{% for q in d.dns_queries[:40] %}<span class="tag">{{ q }}</span> {% endfor %}{% if d.dns_queries|length > 40 %}<span class="muted">and {{ d.dns_queries|length - 40 }} more</span>{% endif %}</p>
+  {% endif %}
   <h3>Internet destinations</h3>
   {% if not d.destinations %}<p class="muted">No internet destinations observed for this device in this capture.{% if d.lan_peers %} It only talked to addresses on the local network (see LAN peers below).{% endif %} This does not prove the device never contacts the internet: it may have been idle, or the capture may be short.</p>
   {% else %}
