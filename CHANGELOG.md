@@ -7,6 +7,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Added
 
+- Device profiles for WiZ lights (wiz.world and wizconnected.com, including MQTT on 8883 and the local UDP control ports) and Sonos speakers (sonos.com, including the well-known LAN control port 1400). Each attaches only on the vendor cloud domain, so plain NTP, Amazon or Spotify traffic does not pick one up. The device type guess also knows wiz.world.
 - The HTML report now lists the DNS names a device asked a resolver for (up to 40, with a count of any further names). A name that never appears as a destination is still useful: the device looked it up even if no later traffic to it was captured.
 - `iotaudit analyze` now reads a device hostname from the capture when one is advertised. An mDNS A or AAAA record such as feeder.local, or a DHCP hostname (option 12) on a request or ACK, is shown on the device in the report. A name supplied by `iotaudit auto` or a known-device list is kept. Service names such as _http._tcp.local are ignored.
 

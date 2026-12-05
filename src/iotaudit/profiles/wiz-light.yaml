@@ -1,0 +1,14 @@
+id: wiz-light
+name: WiZ light or lighting accessory
+match:
+  domains: ["wiz.world", "wizconnected.com"]
+expected_domains: ["wiz.world", "wizconnected.com", "ntp.org"]
+expected_ports: [443, 8883, 123, 38899, 38900]
+notes: >
+  Based on the public WiZ Pro network requirements document: WiZ lights
+  keep an MQTT over TLS session (port 8883) to hosts such as mqtt.wiz.world
+  or a regional host such as eu.mqtt.wiz.world, use HTTPS (443) to API and
+  firmware hosts under wiz.world and wizconnected.com, and use NTP (123)
+  at ntp.wiz.world. On the LAN, the local control API uses UDP ports 38899
+  and 38900. The profile attaches only when a wiz.world or wizconnected.com
+  host is seen, so plain NTP or Amazon traffic does not pick it up.

@@ -104,6 +104,7 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     ("tuya", "plug/bulb", 1), ("iotbing", "plug/bulb", 1), ("tplinkra", "plug/bulb", 1),
     ("kasa", "plug/bulb", 2), ("meross", "plug/bulb", 2), ("gosund", "plug/bulb", 2),
     ("lifx", "plug/bulb", 3), ("yeelight", "plug/bulb", 2), ("wizconnected", "plug/bulb", 3),
+    ("wiz.world", "plug/bulb", 3),
     ("shelly", "plug/bulb", 2), ("sonoff", "plug/bulb", 2), ("ewelink", "plug/bulb", 2),
     ("govee", "plug/bulb", 2),
     # hubs / bridges

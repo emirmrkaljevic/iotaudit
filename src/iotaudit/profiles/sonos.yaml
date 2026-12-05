@@ -1,0 +1,14 @@
+id: sonos
+name: Sonos speaker or soundbar
+match:
+  domains: ["sonos.com"]
+expected_domains: ["sonos.com", "ntp.org"]
+expected_ports: [443, 1400, 1443, 123]
+notes: >
+  Based on the official Sonos Control API documentation: cloud control and
+  account traffic uses HTTPS to hosts under sonos.com, including
+  api.ws.sonos.com and api.sonos.com. On the LAN, players expose the
+  well-known UPnP control service on TCP 1400 (and 1443 for the TLS
+  service on some firmware). Music itself often comes from a third-party
+  content host, so a destination outside sonos.com is not by itself a
+  surprise. The profile attaches only when a sonos.com host is seen.
