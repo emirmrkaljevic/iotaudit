@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import struct
 
 from scapy.all import IP, TCP, Ether
@@ -114,3 +115,57 @@ def test_analyze_complete_file_has_no_cut_warning(tmp_path, capsys):
     main(["analyze", str(path), "--no-scan", "--device", DEV, "--out", str(out)])
     assert "incomplete" not in capsys.readouterr().err
     assert "incomplete" not in out.read_text(encoding="utf-8")
+
+
+
+def _gzip_copy(src, dest):
+    dest.write_bytes(gzip.compress(src.read_bytes()))
+    return dest
+
+
+def test_complete_gzip_pcap_has_no_warning(tmp_path):
+    src = _pcap(tmp_path, "ok.pcap")
+    path = _gzip_copy(src, tmp_path / "ok.pcap.gz")
+    assert truncation_warning(path) is None
+
+
+def test_gzip_of_cut_pcap_is_reported(tmp_path):
+    src = _pcap(tmp_path, "cut.pcap")
+    src.write_bytes(src.read_bytes()[:-30])
+    path = _gzip_copy(src, tmp_path / "cut.pcap.gz")
+    msg = truncation_warning(path)
+    assert msg is not None
+    assert "last packet" in msg and "30 byte(s) missing after 3 complete packets" in msg
+
+
+def test_cut_gzip_wrapper_is_reported(tmp_path):
+    src = _pcap(tmp_path, "ok.pcap")
+    path = tmp_path / "wrap.pcap.gz"
+    path.write_bytes(gzip.compress(src.read_bytes())[:-12])
+    msg = truncation_warning(path)
+    assert msg is not None
+    assert "cut off" in msg or "incomplete" in msg or "damaged" in msg
+
+
+def test_gzip_pcapng_cut_is_reported(tmp_path):
+    ng = tmp_path / "c.pcapng"
+    writer = PcapNgWriter(str(ng))
+    for pkt in _packets(3):
+        writer.write(pkt)
+    writer.close()
+    assert truncation_warning(_gzip_copy(ng, tmp_path / "ok.pcapng.gz")) is None
+    ng.write_bytes(ng.read_bytes()[:-10])
+    msg = truncation_warning(_gzip_copy(ng, tmp_path / "cut.pcapng.gz"))
+    assert msg is not None and "last block" in msg and "incomplete" in msg
+
+
+def test_analyze_warns_on_gzip_of_cut_pcap(tmp_path, capsys):
+    src = _pcap(tmp_path, "cut.pcap")
+    src.write_bytes(src.read_bytes()[:-30])
+    path = _gzip_copy(src, tmp_path / "cut.pcap.gz")
+    out = tmp_path / "report.html"
+    rc = main(["analyze", str(path), "--no-scan", "--device", DEV, "--out", str(out)])
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "warning: The last packet in the capture file is incomplete" in err
+    assert "last packet in the capture file is incomplete" in out.read_text(encoding="utf-8")

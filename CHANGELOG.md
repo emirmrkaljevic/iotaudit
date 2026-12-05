@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A gzip compressed capture (`.pcap.gz` or `.pcapng.gz`) that was cut off produced a normal looking report with no warning, because the cut-off check only walked uncompressed files. `iotaudit analyze` now decompresses the file and checks the record headers the same way, and also reports a gzip member that ends early (for example a copy that lost its trailer).
+
 ## [0.1.36] - 2026-12-05
 
 ### Added
