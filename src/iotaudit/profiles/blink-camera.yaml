@@ -1,0 +1,13 @@
+id: blink-camera
+name: Blink camera, doorbell or Sync Module
+match:
+  domains: ["immedia-semi.com", "blinkforhome.com", "blink.com"]
+expected_domains: ["immedia-semi.com", "blinkforhome.com", "blink.com", "amazonaws.com", "amazon.com", "ntp.org"]
+expected_ports: [443, 123]
+notes: >
+  Based on public documentation and community reports: Blink cameras and
+  the Sync Module use HTTPS to regional immedia-semi.com hosts (for
+  example rest-prod or rest-e001), blinkforhome.com and blink.com, plus
+  Amazon hosts (amazonaws.com and an amazon.com keepalive endpoint) for
+  clips and the cloud session. The profile attaches only when a Blink
+  domain is seen, not for generic Amazon devices.

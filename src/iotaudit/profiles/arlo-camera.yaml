@@ -1,0 +1,13 @@
+id: arlo-camera
+name: Arlo camera, doorbell or base station
+match:
+  domains: ["arlo.com", "arlo.netgear.com"]
+expected_domains: ["arlo.com", "arlo.netgear.com", "netgear.com", "amazonaws.com", "ntp.org"]
+expected_ports: [80, 443, 123]
+notes: >
+  Based on Arlo community support answers: Arlo base stations and cameras
+  only make outbound connections, to Arlo hosts (arlo.com, and
+  arlo.netgear.com on older units) on ports 80 and 443, plus NTP on port
+  123 (time-a.netgear.com on some firmware). The backend runs on Amazon
+  hosting, so amazonaws.com is expected. No inbound port forward is
+  needed; a forward on the router is worth removing.

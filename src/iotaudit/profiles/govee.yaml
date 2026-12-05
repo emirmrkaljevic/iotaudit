@@ -1,0 +1,13 @@
+id: govee
+name: Govee light, light strip or sensor
+match:
+  domains: ["govee.com"]
+expected_domains: ["govee.com", "amazonaws.com", "ntp.org"]
+expected_ports: [443, 8883, 123]
+notes: >
+  Based on public documentation and open source integrations: Govee Wi-Fi
+  devices use HTTPS to govee.com hosts (app.govee.com, app2.govee.com)
+  and keep an MQTT over TLS session on port 8883 to an AWS IoT endpoint
+  (an iot.*.amazonaws.com host). Models with the LAN API enabled also
+  answer local discovery on UDP ports 4001 to 4003. The profile attaches
+  only when a govee.com host is seen, not on AWS IoT traffic alone.

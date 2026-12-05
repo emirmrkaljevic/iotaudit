@@ -78,7 +78,8 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     ("ezvizlife", "camera", 3), ("ezviz", "camera", 3), ("wyze", "camera", 3),
     ("ring.com", "camera", 3), ("blinkforhome", "camera", 3), ("eufylife", "camera", 2),
     ("reolink", "camera", 3), ("amcrest", "camera", 3), ("tplinkcloud", "plug/bulb", 1),
-    ("ipcam", "camera", 2), ("nest.com", "camera", 2),
+    ("ipcam", "camera", 2), ("nest.com", "camera", 2), ("dropcam", "camera", 3),
+    ("immedia-semi", "camera", 3), ("arlo.com", "camera", 3), ("arlo.netgear.com", "camera", 3),
     # robot vacuums
     ("roborock", "robot-vacuum", 3), ("irobot", "robot-vacuum", 3), ("neato", "robot-vacuum", 3),
     ("ecovacs", "robot-vacuum", 3), ("ecouser", "robot-vacuum", 3), ("roidmi", "robot-vacuum", 2),
@@ -104,6 +105,7 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     ("kasa", "plug/bulb", 2), ("meross", "plug/bulb", 2), ("gosund", "plug/bulb", 2),
     ("lifx", "plug/bulb", 3), ("yeelight", "plug/bulb", 2), ("wizconnected", "plug/bulb", 3),
     ("shelly", "plug/bulb", 2), ("sonoff", "plug/bulb", 2), ("ewelink", "plug/bulb", 2),
+    ("govee", "plug/bulb", 2),
     # hubs / bridges
     ("meethue", "hub/bridge", 3), ("hue.com", "hub/bridge", 2), ("smartthings", "hub/bridge", 2),
     ("home.nest", "hub/bridge", 1), ("aqara", "hub/bridge", 2), ("deconz", "hub/bridge", 2),

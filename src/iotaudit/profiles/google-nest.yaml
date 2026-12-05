@@ -1,0 +1,15 @@
+id: google-nest
+name: Google Nest camera, doorbell or thermostat
+match:
+  domains: ["nest.com", "dropcam.com"]
+expected_domains: ["nest.com", "dropcam.com", "google.com", "googleapis.com", "gstatic.com", "ntp.org"]
+expected_ports: [443, 123]
+notes: >
+  Based on public documentation and community captures: older Nest
+  devices and accounts use HTTPS to nest.com hosts (for example
+  frontdoor.nest.com and transport hosts under home.nest.com), Nest Cam
+  models that came from Dropcam also use dropcam.com, and newer firmware
+  talks to Google services (googleapis.com, google.com). A device that has
+  moved fully to Google Home may only contact Google hosts; the profile
+  attaches only when a nest.com or dropcam.com host is seen, so a
+  Chromecast or other Google device is not labelled as a Nest.
