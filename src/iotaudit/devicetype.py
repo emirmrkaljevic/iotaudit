@@ -12,6 +12,8 @@ and/or capture facts (the DNS names / SNI the device contacted and the destinati
 
 from __future__ import annotations
 
+import re
+
 TYPES = ("camera", "plug/bulb", "tv", "speaker", "robot-vacuum", "printer", "nas",
          "phone/tablet", "computer", "hub/bridge")
 
@@ -66,7 +68,10 @@ MDNS_SIGNALS: dict[str, list[tuple[str, int]]] = {
     "axis-video": [("camera", 3)], "rtsp": [("camera", 3)], "dahua": [("camera", 3)],
 }
 
-# Substring in a DNS name / TLS SNI the device talked to -> type. Lowercased match.
+# Needle in a DNS name / TLS SNI the device talked to -> type. Lowercased match. A needle
+# without a dot (a brand such as "tuya") matches anywhere in the name. A needle with a dot
+# ("ring.com", "echo.amazon") must cover whole labels, so "ring.com" matches api.ring.com
+# but not monitoring.com, and "nest.com" does not match honest.com.
 DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     # cameras / doorbells
     ("dahua", "camera", 3), ("hikvision", "camera", 3), ("hik-connect", "camera", 3),
@@ -89,7 +94,7 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     ("alexa", "speaker", 2), ("sonos", "speaker", 2), ("bose", "speaker", 2),
     # printers
     ("hpeprint", "printer", 3), ("hpconnected", "printer", 3), ("eprintcenter", "printer", 3),
-    ("brother.com", "printer", 2), ("epsonconnect", "printer", 3), (" cano", "printer", 1),
+    ("brother.com", "printer", 2), ("epsonconnect", "printer", 3), ("canon.com", "printer", 1),
     ("printer", "printer", 1),
     # NAS
     ("synology", "nas", 3), ("quickconnect", "nas", 3), ("qnap", "nas", 3),
@@ -97,7 +102,7 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     # plugs / bulbs / generic smart home clouds
     ("tuya", "plug/bulb", 1), ("iotbing", "plug/bulb", 1), ("tplinkra", "plug/bulb", 1),
     ("kasa", "plug/bulb", 2), ("meross", "plug/bulb", 2), ("gosund", "plug/bulb", 2),
-    ("lifx", "plug/bulb", 3), ("yeelight", "plug/bulb", 2), ("wiz.connected", "plug/bulb", 3),
+    ("lifx", "plug/bulb", 3), ("yeelight", "plug/bulb", 2), ("wizconnected", "plug/bulb", 3),
     ("shelly", "plug/bulb", 2), ("sonoff", "plug/bulb", 2), ("ewelink", "plug/bulb", 2),
     # hubs / bridges
     ("meethue", "hub/bridge", 3), ("hue.com", "hub/bridge", 2), ("smartthings", "hub/bridge", 2),
@@ -127,6 +132,26 @@ HOSTNAME_SIGNALS: list[tuple[str, str, int]] = [
     ("chromecast", "tv", 3), ("roku", "tv", 3), ("firetv", "tv", 3), ("appletv", "tv", 3),
     ("sonos", "speaker", 3), ("echo", "speaker", 2),
 ]
+
+
+def _domain_hit(needle: str, name: str) -> bool:
+    if "." not in needle:
+        return needle in name
+    start = name.find(needle)
+    while start != -1:
+        end = start + len(needle)
+        if (start == 0 or name[start - 1] == ".") and (end == len(name) or name[end] == "."):
+            return True
+        start = name.find(needle, start + 1)
+    return False
+
+
+def _hostname_hit(needle: str, hostname: str) -> bool:
+    """Long needles match anywhere. Short ones ("nas", "echo", "ipad") must start a
+    word of the hostname, so jonas-laptop is not a NAS and techo-pc is not a speaker."""
+    if len(needle) > 4:
+        return needle in hostname
+    return any(tok.startswith(needle) for tok in re.split(r"[^a-z0-9]+", hostname))
 
 
 def _add(scores, sources, typ, weight, src):
@@ -171,7 +196,7 @@ def identify_device_type(
     dl = [str(d).lower() for d in (domains or [])]
     for needle, typ, w in DOMAIN_SIGNALS:
         n = needle.strip()
-        if any(n in d for d in dl):
+        if any(_domain_hit(n, d) for d in dl):
             _add(scores, sources, typ, w, "domain")
             evidence.append(f"domain ~{n} -> {typ}")
 
@@ -185,7 +210,7 @@ def identify_device_type(
     if hostname:
         hl = hostname.lower()
         for needle, typ, w in HOSTNAME_SIGNALS:
-            if needle in hl:
+            if _hostname_hit(needle, hl):
                 _add(scores, sources, typ, w, "hostname")
                 evidence.append(f"hostname ~{needle} -> {typ}")
 
