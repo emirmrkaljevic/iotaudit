@@ -149,6 +149,7 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
     <td>{% if x.encryption_kind == "plaintext" %}<span class="high">plaintext</span>
         {% elif x.encryption_kind == "custom-encryption" %}<span class="medium">custom (unverified)</span>
         {% elif x.encryption_kind == "stun" %}STUN/TURN
+        {% elif x.encryption_kind == "ntp" %}NTP time sync <span class="muted">(unencrypted by design)</span>
         {% elif x.encryption_kind == "tls" %}TLS
         {% else %}<span class="muted">unknown (not verified)</span>{% endif %}
         {% if x.readable_fraction is not none and x.encryption_kind == "plaintext" %}

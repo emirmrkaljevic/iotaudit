@@ -67,7 +67,7 @@ class Destination:
     packets: int = 0
     packets_in: int = 0
     encrypted: bool | None = None  # True only for TLS, False for plaintext, else unverified
-    encryption_kind: str | None = None  # tls / plaintext / custom-encryption / stun / unknown
+    encryption_kind: str | None = None  # tls / plaintext / custom-encryption / stun / ntp / unknown
     encryption_detail: str | None = None
     readable_fraction: float | None = None
     tracker: bool = False

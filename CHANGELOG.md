@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- NTP time sync on UDP 123 was judged by payload entropy, so a device that only asked an NTP server for the time got a high severity "Unencrypted traffic to the internet" finding, a plaintext clause in its verdict and a telemetry pattern guess. Traffic on port 123 whose packets are all NTP headers is now shown as NTP time sync, unencrypted by design, with no plaintext finding and no pattern guess. Like plain DNS it never relabels a destination that also has TLS or other traffic, and `iotaudit diff` no longer lists it as newly unencrypted. Other bytes on port 123 are still judged as plaintext or custom encryption.
+
 ## [0.1.37] - 2026-12-05
 
 ### Added

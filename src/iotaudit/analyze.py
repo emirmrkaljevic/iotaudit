@@ -33,6 +33,7 @@ from .traffic import (
     detect_bursts,
     encryption_verdict,
     merge_series,
+    ntp_verdict,
     rtp_flow_stats,
 )
 
@@ -70,6 +71,8 @@ def _apply_flow(d: Destination, f) -> None:
             "readable_fraction": 1.0,
             "detail": "HTTP plaintext observed.",
         }
+    elif f.proto == "udp" and f.dport == 123 and ntp_verdict(f.payload_samples):
+        ver = ntp_verdict(f.payload_samples)
     elif f.dport == 3478:
         ver = {
             "kind": "stun",
@@ -80,13 +83,16 @@ def _apply_flow(d: Destination, f) -> None:
     else:
         ver = encryption_verdict(f.payload_samples, assumed_tls=False)
 
-    order = {"plaintext": 0, "unknown": 1, "custom-encryption": 2, "stun": 3, "tls": 4}
+    order = {"plaintext": 0, "unknown": 1, "custom-encryption": 2, "stun": 3, "ntp": 3, "tls": 4}
     prev = d.encryption_kind
     if prev is None or order.get(ver["kind"], 9) < order.get(prev, 9):
         # Plain DNS on port 53 is unencrypted by design and already has its own
         # finding. It must not turn the whole destination (for example the same
         # public resolver reached over DoH or DoT on 443 or 853) into plaintext.
-        if not (f.dport == 53 and ver["kind"] == "plaintext" and prev is not None):
+        # NTP time sync works the same way: it only labels a destination with
+        # nothing else to judge.
+        quiet = (f.dport == 53 and ver["kind"] == "plaintext") or ver["kind"] == "ntp"
+        if not (quiet and prev is not None):
             d.encryption_kind = ver["kind"]
             d.encryption_detail = ver["detail"]
             d.readable_fraction = ver.get("readable_fraction")
@@ -119,7 +125,10 @@ def _enrich(d: Destination, geo: Geo, dns_map: dict) -> None:
         stats = rtp_flow_stats(headers)
         if stats["hits"] >= 0.9 * stats["checked"] and stats["ssrcs"] >= 1:
             d.protocols.add("RTP")
-    if d.series:
+    # NTP time sync is a known protocol, not a pattern to guess at, so it gets
+    # no telemetry indicator of its own.
+    time_sync_only = d.encryption_kind == "ntp" and bool(d.ports) and d.ports <= {123}
+    if d.series and not time_sync_only:
         duration = max(d.series) - min(d.series) + 10
         avg_pkt = (d.bytes_out / d.packets) if d.packets else None
         tc = classify_traffic(d.bytes_out, duration, d.ports, avg_pkt, d.protocols)
@@ -127,6 +136,7 @@ def _enrich(d: Destination, geo: Geo, dns_map: dict) -> None:
             label=tc["label"], confidence=tc["confidence"], evidence=tc.get("evidence") or {}
         )
         d.__dict__["_tc_detail"] = tc.get("detail")
+    if d.series:
         d.bursts = detect_bursts(d.series)
     tag_encrypted_dns(d)
 
@@ -183,9 +193,9 @@ def build_devices(
             continue
         bucket = dest.lan_peers if f.lan else dest.destinations
         d = bucket.setdefault(f.dst, Destination(ip=f.dst, lan=f.lan))
-        # Apply plain DNS (port 53) flows last, so their expected plaintext only
-        # labels a destination that has no other traffic to judge.
-        if f.dport == 53:
+        # Apply plain DNS (port 53) and NTP (port 123) flows last, so their
+        # expected plaintext only labels a destination with no other traffic to judge.
+        if f.dport in (53, 123):
             dns_flows.append((d, f))
         else:
             _apply_flow(d, f)

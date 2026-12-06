@@ -40,6 +40,27 @@ def looks_like_stun(data: bytes) -> bool:
         return False
     return data[4:8] == bytes([0x21, 0x12, 0xA4, 0x42])
 
+def looks_like_ntp(data: bytes) -> bool:
+    """NTP packet header (RFC 5905): 48 bytes or more, version 1 to 4, client or server mode."""
+    if len(data) < 48:
+        return False
+    version = (data[0] >> 3) & 0x7
+    mode = data[0] & 0x7
+    return 1 <= version <= 4 and mode in (1, 2, 3, 4, 5)
+
+
+def ntp_verdict(samples: list[bytes]) -> dict | None:
+    """Return an "ntp" verdict when every payload sample on UDP 123 is an NTP header.
+
+    NTP carries clock timestamps only and is unencrypted by design, like plain DNS.
+    Anything else on port 123 is judged by the normal payload checks instead.
+    """
+    if not samples or not all(looks_like_ntp(s) for s in samples):
+        return None
+    return {"kind": "ntp", "confidence": "certain", "readable_fraction": None,
+            "detail": "NTP time sync: clock timestamps only, unencrypted by design."}
+
+
 def encryption_verdict(samples: list[bytes], assumed_tls: bool = False) -> dict:
     """Return {kind, confidence, readable_fraction, detail}.
     kind: tls | plaintext | custom-encryption | unknown

@@ -242,8 +242,9 @@ def findings_for(device) -> list[dict]:
                     "detail": f"Plaintext traffic to {label} (ports {sorted(d.ports)}){frac_s}. "
                               f"{d.encryption_detail or ''}",
                 })
-        elif d.encryption_kind == "stun":
-            # Already covered by STUN/TURN finding; do not call it plaintext
+        elif d.encryption_kind in ("stun", "ntp"):
+            # STUN has its own finding. NTP time sync is unencrypted by design
+            # and carries only clock timestamps, so it is not app plaintext.
             pass
         elif d.encryption_kind == "custom-encryption":
             f.append({
@@ -632,6 +633,14 @@ def _dns_only(dest) -> bool:
     return dest_is_dns_only(dest)
 
 
+def _time_sync_only(dest) -> bool:
+    """A destination that only answered NTP time requests is not cloud-app traffic."""
+    if getattr(dest, "encryption_kind", None) != "ntp":
+        return False
+    ports = set(getattr(dest, "ports", None) or ())
+    return bool(ports) and ports <= {53, 123}
+
+
 def _country_label(rows: list[dict]) -> str | None:
     if not rows:
         return None
@@ -793,7 +802,7 @@ def safety_verdict(device) -> str:
     if any(dest_uses_dot(d) for d in dests):
         facts.append("uses DNS-over-TLS")
 
-    cloud = [d for d in dests if not _dns_only(d)]
+    cloud = [d for d in dests if not _dns_only(d) and not _time_sync_only(d)]
     country_rows, _unresolved = destination_country_summary(dests)
     place = _country_label(country_rows)
     if cloud:
