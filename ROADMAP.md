@@ -85,6 +85,8 @@ Plain-English per-device findings such as:
 - Device scanning your LAN (ARP sweeps, port probes from the IoT device)
 - Firmware update checks: is the device phoning a firmware endpoint, version vs latest known
 - Insecure local services: telnet, ADB, unauthenticated RTSP/ONVIF, open MQTT
+  - [x] The default port scan checks these ports even when they are outside nmap's top 200,
+    and rates them in the report (0.1.38). Checking whether a service needs a password is still planned.
 
 ## v0.5: Continuous mode
 

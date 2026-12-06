@@ -5,9 +5,14 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- Port risk notes for MQTT without TLS (1883), Telnet on 2323, TR-069 remote management (7547), RTSP on 8554 and the DVR/NVR control ports 34567 and 37777, with short names in the verdict.
+
 ### Fixed
 
 - NTP time sync on UDP 123 was judged by payload entropy, so a device that only asked an NTP server for the time got a high severity "Unencrypted traffic to the internet" finding, a plaintext clause in its verdict and a telemetry pattern guess. Traffic on port 123 whose packets are all NTP headers is now shown as NTP time sync, unencrypted by design, with no plaintext finding and no pattern guess. Like plain DNS it never relabels a destination that also has TLS or other traffic, and `iotaudit diff` no longer lists it as newly unencrypted. Other bytes on port 123 are still judged as plaintext or custom encryption.
+- The default port scan used nmap's top 200 TCP ports, which leave out ONVIF 8899, Tuya local 6668 and ADB 5555, so their risk notes never showed up on a normal run. A short second nmap pass now checks every port in the risk table and merges what it finds. If that pass fails, the main scan result is kept.
 
 ## [0.1.37] - 2026-12-05
 

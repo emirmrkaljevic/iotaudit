@@ -545,8 +545,10 @@ def summarize(device) -> str:
             )
             + "."
         )
-    if any(p.get("port") == 23 for p in device.open_ports):
-        bits.append("Telnet (port 23) is open on the LAN. Change defaults or block it.")
+    for telnet_port in (23, 2323):
+        if any(p.get("port") == telnet_port for p in device.open_ports):
+            bits.append(f"Telnet (port {telnet_port}) is open on the LAN. "
+                        "Change defaults or block it.")
     dns_bits = []
     if any(dest_uses_classic_dns(d) for d in dests):
         dns_bits.append("public DNS directly")
@@ -596,6 +598,12 @@ _PORT_LABELS = {
     6668: "Tuya local",
     8080: "HTTP",
     8899: "ONVIF",
+    1883: "MQTT",
+    2323: "Telnet",
+    7547: "TR-069",
+    8554: "RTSP",
+    34567: "DVR control",
+    37777: "DVR control",
 }
 
 _MEDIA_LABELS = ("video", "audio", "audio+video")
