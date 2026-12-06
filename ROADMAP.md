@@ -82,7 +82,7 @@ Plain-English per-device findings such as:
   rate-limited, never brute force (0.1.4, `iotaudit credcheck`)
 - [x] UPnP IGD: list port forwards on your router and attribute them to devices (0.1.3, read-only)
 - [x] DNS bypass: hardcoded resolvers (8.8.8.8 etc.), DNS-over-HTTPS / DoT endpoints (0.1.19)
-- Device scanning your LAN (ARP sweeps, port probes from the IoT device)
+- [x] Device scanning your LAN: ARP who-has sweeps and TCP SYN port probes from the IoT device, as a finding and a verdict clause (0.1.39)
 - Firmware update checks: is the device phoning a firmware endpoint, version vs latest known
 - Insecure local services: telnet, ADB, unauthenticated RTSP/ONVIF, open MQTT
   - [x] The default port scan checks these ports even when they are outside nmap's top 200,

@@ -117,6 +117,9 @@ class Collector:
         self.local_sources: dict[str, int] = {}  # private IPv4 source -> packets
         self.hostnames: dict[str, str] = {}  # ip -> name learned from mDNS or DHCP
         self._mac_hostnames: dict[str, str] = {}  # mac -> name from DHCP, applied once the IP is known
+        # Observed LAN reconnaissance: ARP who-has targets and TCP SYN probes.
+        self.arp_whohas: dict[str, set[str]] = {}  # device ip -> target IPs
+        self.tcp_syns: dict[str, dict[str, set[int]]] = {}  # device ip -> {lan ip: ports}
 
     def _wanted(self, ip: str) -> bool:
         return (ip in self.device_ips) if self.device_ips else is_private(ip)
@@ -136,6 +139,7 @@ class Collector:
             self.packets_ipv6 += 1
             self._add_v6(pkt)
             return
+        self._learn_arp(pkt)
         if IP not in pkt:
             return
         ip = pkt[IP]
@@ -161,6 +165,8 @@ class Collector:
 
         # Outbound from focused device
         if self._wanted(ip.src):
+            if proto == "tcp":
+                self._learn_tcp_syn(ip.src, ip.dst, int(l4.dport), pkt[TCP])
             self._note_banner(ip.src, int(l4.sport), int(l4.dport), proto, payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
                           tls_probe=True)
@@ -334,6 +340,52 @@ class Collector:
                     names = _cname_chain(_dns_name(rr.rrname), alias_of)
                     self.dns.setdefault(str(rr.rdata), set()).update(n for n in names if n)
 
+
+    def _learn_arp(self, pkt) -> None:
+        """Record ARP who-has requests sent by a device on the LAN."""
+        from scapy.layers.l2 import ARP, Ether
+
+        if ARP not in pkt:
+            return
+        arp = pkt[ARP]
+        if int(arp.op) != 1:
+            return
+        src = str(arp.psrc or "")
+        dst = str(arp.pdst or "")
+        if src in ("", "0.0.0.0", "255.255.255.255"):
+            mac = ""
+            if Ether in pkt:
+                mac = pkt[Ether].src.lower()
+            elif arp.hwsrc:
+                mac = str(arp.hwsrc).lower()
+            src = next((ip for ip, m in self.macs.items() if m == mac), "")
+            if not src:
+                return
+        if not self._wanted(src):
+            return
+        if not dst or dst == src or is_broadcast_or_multicast(dst) or not is_private(dst):
+            return
+        from .enrich import is_cgnat, is_special_use
+        if is_special_use(dst) or is_cgnat(dst):
+            return
+        self.arp_whohas.setdefault(src, set()).add(dst)
+        if Ether in pkt and is_private(src):
+            self.macs.setdefault(src, pkt[Ether].src.lower())
+
+    def _learn_tcp_syn(self, src: str, dst: str, dport: int, tcp) -> None:
+        """Record a SYN (not SYN-ACK) from a device to a LAN neighbour."""
+        try:
+            flags = int(tcp.flags)
+        except (TypeError, ValueError):
+            return
+        if not (flags & 0x02) or (flags & 0x10):
+            return
+        if not dst or dst == src or is_broadcast_or_multicast(dst) or not is_private(dst):
+            return
+        from .enrich import is_cgnat, is_special_use
+        if is_special_use(dst) or is_cgnat(dst):
+            return
+        self.tcp_syns.setdefault(src, {}).setdefault(dst, set()).add(int(dport))
 
     def hostname_for(self, ip: str, mac: str | None = None) -> str | None:
         """Return a hostname learned from the capture, or None."""
@@ -653,3 +705,44 @@ def _better_hostname(new: str, old: str) -> bool:
         return len(new) < len(old)
     return new < old
 
+
+
+# A typical device ARPs for the gateway and a few peers. These floors are
+# high enough that ordinary phone, NVR or app traffic does not trip them.
+ARP_SWEEP_MIN_TARGETS = 16
+TCP_PROBE_MIN_PORTS = 12
+TCP_PROBE_MIN_HOSTS = 10
+
+
+def lan_scan_for(ip: str, col: Collector) -> dict | None:
+    """Summarise ARP who-has and TCP SYN probes from one device, or None."""
+    arp_targets = set(getattr(col, "arp_whohas", {}).get(ip) or [])
+    syn_map = {dst: set(ports) for dst, ports in (getattr(col, "tcp_syns", {}).get(ip) or {}).items()}
+    arp_n = len(arp_targets)
+    host_n = len(syn_map)
+    max_ports = max((len(ports) for ports in syn_map.values()), default=0)
+    arp_sweep = arp_n >= ARP_SWEEP_MIN_TARGETS
+    port_probe = max_ports >= TCP_PROBE_MIN_PORTS
+    host_probe = host_n >= TCP_PROBE_MIN_HOSTS
+    if not (arp_sweep or port_probe or host_probe):
+        return None
+    return {
+        "arp_targets": arp_n,
+        "syn_hosts": host_n,
+        "syn_max_ports": max_ports,
+        "arp_sweep": arp_sweep,
+        "port_probe": port_probe,
+        "host_probe": host_probe,
+        "arp_subnets": _arp_subnet_counts(arp_targets),
+    }
+
+
+def _arp_subnet_counts(targets: set[str]) -> list[dict]:
+    buckets: dict[str, int] = {}
+    for ip in targets:
+        parts = ip.split(".")
+        if len(parts) != 4:
+            continue
+        prefix = ".".join(parts[:3]) + ".0/24"
+        buckets[prefix] = buckets.get(prefix, 0) + 1
+    return [{"subnet": net, "count": buckets[net]} for net in sorted(buckets, key=lambda n: (-buckets[n], n))]

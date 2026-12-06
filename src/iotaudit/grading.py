@@ -42,6 +42,8 @@ CATEGORY_BY_TITLE = {
     "MQTT cloud": "destination",
     "Limited": "coverage",
     "Traffic pattern": "traffic-class",
+    "ARP requests": "lan-scan",
+    "TCP port probes": "lan-scan",
 }
 
 # Pattern inference is never an observed fact, so "certain" is not a valid rank here.
@@ -187,6 +189,59 @@ def _normalize(x: dict) -> dict:
     return x
 
 
+def _lan_scan_finding(scan: dict) -> dict:
+    """One finding for ARP who-has or TCP SYN probes that look like a LAN sweep."""
+    arp_n = int(scan.get("arp_targets") or 0)
+    host_n = int(scan.get("syn_hosts") or 0)
+    max_ports = int(scan.get("syn_max_ports") or 0)
+    arp_bit = scan.get("arp_sweep")
+    syn_bit = scan.get("port_probe") or scan.get("host_probe")
+    if arp_bit and syn_bit:
+        title = "ARP requests and TCP port probes on the LAN"
+    elif syn_bit:
+        title = "TCP port probes on the LAN"
+    else:
+        title = "ARP requests for many LAN addresses"
+    parts = []
+    if arp_bit:
+        subnets = scan.get("arp_subnets") or []
+        place = ""
+        if subnets:
+            top = subnets[0]
+            place = f" in {top['subnet']}"
+        parts.append(
+            f"This device sent ARP who-has requests for {arp_n} distinct addresses{place}. "
+            "A typical device only asks for the gateway and a few peers, so this pattern "
+            "looks like a LAN sweep."
+        )
+    if scan.get("port_probe"):
+        parts.append(
+            f"It sent TCP SYN probes to {max_ports} distinct ports on a single LAN neighbour."
+        )
+    elif scan.get("host_probe"):
+        parts.append(
+            f"It sent TCP SYN probes to {host_n} distinct addresses on the LAN."
+        )
+    parts.append(
+        "The counts are observed facts. Calling it a sweep or a port probe is an indicator, "
+        "not proof that the device is compromised."
+    )
+    evidence = {
+        "arp_targets": arp_n,
+        "syn_hosts": host_n,
+        "syn_max_ports": max_ports,
+        "arp_subnets": list(scan.get("arp_subnets") or []),
+    }
+    return {
+        "severity": "medium",
+        "title": title,
+        "detail": " ".join(parts),
+        "category": "lan-scan",
+        "confidence": "high",
+        "evidence": evidence,
+    }
+
+
 def findings_for(device) -> list[dict]:
     f: list[dict] = []
     dests = list(device.destinations.values())
@@ -327,6 +382,10 @@ def findings_for(device) -> list[dict]:
                 "detail": f"Device sent DNS to {d.ip}.",
                 "category": "dns", "confidence": "certain",
             })
+
+    scan = getattr(device, "__dict__", {}).get("lan_scan") or getattr(device, "lan_scan", None)
+    if scan:
+        f.append(_lan_scan_finding(scan))
 
     for flow_note in getattr(device, "_old_tls", []):
         f.append({"severity": "medium", "title": "Outdated TLS", "detail": flow_note})
@@ -549,6 +608,10 @@ def summarize(device) -> str:
         if any(p.get("port") == telnet_port for p in device.open_ports):
             bits.append(f"Telnet (port {telnet_port}) is open on the LAN. "
                         "Change defaults or block it.")
+    scan_fact = _lan_scan_clause(getattr(device, "__dict__", {}).get("lan_scan")
+                                 or getattr(device, "lan_scan", None))
+    if scan_fact:
+        bits.append(scan_fact[0].upper() + scan_fact[1:] + ".")
     dns_bits = []
     if any(dest_uses_classic_dns(d) for d in dests):
         dns_bits.append("public DNS directly")
@@ -782,6 +845,22 @@ def _letter(device) -> str:
     return letter
 
 
+def _lan_scan_clause(scan: dict | None) -> str | None:
+    if not scan:
+        return None
+    arp_n = int(scan.get("arp_targets") or 0)
+    host_n = int(scan.get("syn_hosts") or 0)
+    max_ports = int(scan.get("syn_max_ports") or 0)
+    bits = []
+    if scan.get("arp_sweep"):
+        bits.append(f"sent ARP requests for {arp_n} addresses on the LAN")
+    if scan.get("port_probe"):
+        bits.append(f"probed {max_ports} ports on a LAN neighbour")
+    elif scan.get("host_probe"):
+        bits.append(f"sent TCP probes to {host_n} addresses on the LAN")
+    return " and ".join(bits) if bits else None
+
+
 def safety_verdict(device) -> str:
     """One skimmable line: grade, observed facts, then at most one hedged indicator.
 
@@ -802,6 +881,11 @@ def safety_verdict(device) -> str:
         facts.append(_ports_clause(risky))
     elif device.open_ports:
         facts.append("no risky ports")
+
+    scan_fact = _lan_scan_clause(getattr(device, "__dict__", {}).get("lan_scan")
+                                 or getattr(device, "lan_scan", None))
+    if scan_fact:
+        facts.append(scan_fact)
 
     if any(dest_uses_classic_dns(d) for d in dests):
         facts.append("uses public DNS directly")

@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `iotaudit analyze` now flags a device that probes its neighbours on the LAN. ARP who-has requests for 16 or more distinct addresses, TCP SYN packets to 12 or more ports on one LAN host, or SYNs to 10 or more LAN addresses produce a medium finding, a verdict clause, and a 10 point grade penalty. The report states the observed counts, and says that calling it a sweep is an indicator, not proof the device is compromised. Ordinary traffic to a gateway, a phone or an NVR stays under those floors. SYN-ACK replies and SYNs to the internet are ignored.
+
 ## [0.1.38] - 2026-12-06
 
 ### Added

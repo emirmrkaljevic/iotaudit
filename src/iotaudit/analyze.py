@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .capture import Collector
+from .capture import Collector, lan_scan_for
 from .enrich import (
     PORT_LABELS,
     Geo,
@@ -222,6 +222,9 @@ def build_devices(
         if item.get("looks_like"):
             dev.__dict__["looks_like"] = item["looks_like"]
 
+    for ip in set(getattr(col, "arp_whohas", {}) or {}) | set(getattr(col, "tcp_syns", {}) or {}):
+        ensure(ip)
+
     for dest in devices.values():
         if not dest.hostname:
             dest.hostname = col.hostname_for(dest.ip, dest.mac)
@@ -276,6 +279,7 @@ def build_devices(
             "open_ports": dest.open_ports,
             "vendor": dest.vendor,
         })
+        dest.__dict__["lan_scan"] = lan_scan_for(dest.ip, col)
         dest.findings = findings_for(dest)
         if upnp:
             from .upnp import findings_for_device
@@ -357,6 +361,8 @@ def to_dict(dev: Device) -> dict:
         "bursts": dev.bursts,
         "ipv6": dev.__dict__.get("ipv6", {}),
     }
+    if dev.__dict__.get("lan_scan"):
+        d["lan_scan"] = dev.__dict__["lan_scan"]
     d["device_type"] = dev.__dict__.get("device_type")
     if not d["device_type"]:
         from .devicetype import type_from_report
