@@ -1,0 +1,19 @@
+id: dahua-imou-camera
+name: Imou or Dahua camera, doorbell or NVR (Easy4ip P2P cloud)
+match:
+  mac_vendors: ["Dahua", "Imou"]
+  domains: ["easy4ipcloud.com", "imoulife.com"]
+expected_domains: ["easy4ipcloud.com", "easy4ip.com", "imoulife.com", "ntp.org"]
+expected_ports: [443, 80, 123, 8180, 8800, 8801, 8802, 8803, 8900, 8901, 8902, 8903, 12366]
+notes: >
+  Based on Dahua partner and Imou developer documentation: devices register
+  with hosts under easy4ipcloud.com and easy4ip.com (for example
+  devaccess.easy4ipcloud.com and dms.easy4ipcloud.com), get firmware from
+  dus.easy4ipcloud.com, and upload images, video clips and messages to vrs,
+  pps and das hosts under easy4ipcloud.com. P2P uses the server ports
+  8800 to 8803 (TCP and UDP), the relay ports 8900 to 8903, 12366 and 8180,
+  and then random UDP ports for the media itself, so a P2P camera is
+  expected to reach many addresses by IP. Imou app and API hosts live under
+  imoulife.com. The profile attaches on an easy4ipcloud.com or imoulife.com
+  host, or an Imou MAC vendor. A Dahua MAC vendor alone, or a device seen
+  only on easy4ip.com, keeps the generic IP camera profile.

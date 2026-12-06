@@ -7,6 +7,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Added
 
+- Device profiles for EZVIZ cameras and doorbells (ezvizlife.com, with the control ports 8666 and 8820 and the streaming port 6500) and Imou or Dahua cameras on the Easy4ip P2P cloud (easy4ipcloud.com and imoulife.com, with the P2P server and relay ports). A Hikvision or Dahua MAC vendor alone, or a device seen only on easy4ip.com, keeps the generic IP camera profile. The device type guess also knows easy4ip and imoulife hosts.
 - Port risk notes for MQTT without TLS (1883), Telnet on 2323, TR-069 remote management (7547), RTSP on 8554 and the DVR/NVR control ports 34567 and 37777, with short names in the verdict.
 
 ### Fixed

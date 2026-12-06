@@ -76,6 +76,7 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     # cameras / doorbells
     ("dahua", "camera", 3), ("hikvision", "camera", 3), ("hik-connect", "camera", 3),
     ("ezvizlife", "camera", 3), ("ezviz", "camera", 3), ("wyze", "camera", 3),
+    ("easy4ip", "camera", 3), ("imoulife", "camera", 3),
     ("ring.com", "camera", 3), ("blinkforhome", "camera", 3), ("eufylife", "camera", 2),
     ("reolink", "camera", 3), ("amcrest", "camera", 3), ("tplinkcloud", "plug/bulb", 1),
     ("ipcam", "camera", 2), ("nest.com", "camera", 2), ("dropcam", "camera", 3),

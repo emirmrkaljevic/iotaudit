@@ -1,0 +1,19 @@
+id: ezviz-camera
+name: EZVIZ camera, doorbell or door viewer
+match:
+  mac_vendors: ["Ezviz"]
+  domains: ["ezvizlife.com"]
+expected_domains: ["ezvizlife.com", "ezviz.com", "ntp.org"]
+expected_ports: [443, 6500, 8666, 8820, 123]
+notes: >
+  Based on EZVIZ API documentation and published device captures: EZVIZ
+  devices and the app use HTTPS (443) to API hosts under ezvizlife.com,
+  usually a regional host such as apiieu.ezvizlife.com. A camera looks up
+  a regional litedev host under ezvizlife.com, then keeps a control session
+  on TCP 8666 and 8820; the cloud streaming service listens on 6500. Live
+  video may then flow as RTP over high UDP ports. One published capture
+  also shows a cleartext HTTP DNS lookup to a hardcoded public resolver on
+  port 80, which would bypass a local DNS filter. EZVIZ lists RTSP 554,
+  ONVIF 80, Hikvision SDK 8000 and 8443, and signalling 9010 and 9020 as
+  possible LAN ports. The profile attaches on an ezvizlife.com host or an
+  EZVIZ MAC vendor, not on a Hikvision vendor alone.
