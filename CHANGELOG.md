@@ -8,6 +8,7 @@ All notable changes to iotaudit are documented here. This project follows
 ### Added
 
 - `iotaudit analyze` now flags a device that probes its neighbours on the LAN. ARP who-has requests for 16 or more distinct addresses, TCP SYN packets to 12 or more ports on one LAN host, or SYNs to 10 or more LAN addresses produce a medium finding, a verdict clause, and a 10 point grade penalty. The report states the observed counts, and says that calling it a sweep is an indicator, not proof the device is compromised. Ordinary traffic to a gateway, a phone or an NVR stays under those floors. SYN-ACK replies and SYNs to the internet are ignored.
+- Device profiles for iRobot Roomba and Braava robots (irobotapi.com, including the documented MQTT and LAN discovery ports), Amcrest cameras (amcrestcloud.com and amcrestview.com, with the documented HTTP, RTSP and DVR ports), SwitchBot hubs and devices (switch-bot.com, including MQTT on 8883) and LIFX lights (lifx.co, including the documented local UDP control port 56700). Each attaches only on the vendor cloud domain, so plain NTP or Amazon traffic does not pick one up, a visit to lifx.com does not attach the LIFX profile, and an Amcrest or Dahua MAC vendor alone keeps the generic IP camera profile.
 
 ## [0.1.38] - 2026-12-06
 

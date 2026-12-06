@@ -3,7 +3,7 @@ generic: true
 name: Generic IP camera (RTSP/ONVIF)
 match:
   mac_vendors: ["Reecam", "Amcrest", "Hikvision", "Dahua"]
-  domains: ["p2p", "hik-connect.com", "easy4ip.com", "amcrestcloud.com"]
+  domains: ["p2p", "hik-connect.com", "easy4ip.com"]
 expected_domains: ["hik-connect.com", "easy4ip.com", "amcrestcloud.com", "ntp.org"]
 expected_ports: [443, 123]
 notes: >

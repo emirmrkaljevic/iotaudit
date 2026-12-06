@@ -1,0 +1,14 @@
+id: lifx
+name: LIFX light or lighting accessory
+match:
+  domains: ["lifx.co"]
+expected_domains: ["lifx.co", "lifx.com", "ntp.org"]
+expected_ports: [443, 8883, 56700, 123]
+notes: >
+  Based on official LIFX support (cloud minimum requirements and the
+  LAN protocol docs): lights use outbound HTTPS (443) and secure MQTT
+  to the LIFX cloud, and local control uses UDP 56700, the documented
+  LAN protocol, also used for discovery. The public LIFX cloud uses
+  hosts under lifx.co. Official status updates are published at
+  status.lifx.com. The profile attaches only when a lifx.co host is
+  seen, so plain NTP or a visit to lifx.com does not pick it up.

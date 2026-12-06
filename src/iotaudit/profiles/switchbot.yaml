@@ -1,0 +1,13 @@
+id: switchbot
+name: SwitchBot hub, plug or other SwitchBot device
+match:
+  domains: ["switch-bot.com"]
+expected_domains: ["switch-bot.com", "switchbot.com", "ntp.org"]
+expected_ports: [443, 8883, 123]
+notes: >
+  Based on the official SwitchBot Open API and the Hub Mini router
+  notes: the cloud API is served at api.switch-bot.com over HTTPS
+  (443), and a hub keeps an MQTT over TLS session on port 8883, as
+  documented by SwitchBot. The profile attaches only when a
+  switch-bot.com host is seen, so plain NTP or Amazon IoT traffic
+  does not pick it up.

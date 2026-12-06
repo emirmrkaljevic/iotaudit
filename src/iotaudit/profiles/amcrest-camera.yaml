@@ -1,0 +1,14 @@
+id: amcrest-camera
+name: Amcrest camera, doorbell or NVR
+match:
+  domains: ["amcrestcloud.com", "amcrestview.com"]
+expected_domains: ["amcrestcloud.com", "amcrestview.com", "amcrest.com", "ntp.org"]
+expected_ports: [443, 80, 554, 37777, 123]
+notes: >
+  Based on official Amcrest Cloud and Amcrest View P2P documentation:
+  cameras that use Amcrest Cloud contact hosts under amcrestcloud.com
+  over HTTPS, and Amcrest View P2P uses hosts under amcrestview.com.
+  Official and support-published ports include HTTP 80, HTTPS 443,
+  RTSP 554 and the DVR control port 37777. An Amcrest or Dahua MAC
+  vendor alone, without those cloud hosts, keeps the generic IP camera
+  profile.

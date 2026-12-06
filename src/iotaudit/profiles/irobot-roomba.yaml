@@ -1,0 +1,15 @@
+id: irobot-roomba
+name: iRobot Roomba or Braava robot
+match:
+  domains: ["irobotapi.com"]
+expected_domains: ["irobotapi.com", "irobot.com", "ntp.org"]
+expected_ports: [443, 8080, 8883, 123, 5678]
+notes: >
+  Based on the public iRobot support article on firewall ports and the
+  published discovery API used by Home Assistant and python-roombapy:
+  robots look up disc-prod.iot.irobotapi.com to find regional HTTPS and
+  MQTT endpoints, then keep a session on TCP 443 or MQTT over TLS on
+  8080 or 8883. iRobot also documents NTP (UDP 123) and, on the LAN,
+  UDP 5353 (mDNS) and 5678 for discovery. The profile attaches only
+  when an irobotapi.com host is seen, so plain NTP or Amazon traffic
+  does not pick it up.
