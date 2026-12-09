@@ -111,7 +111,7 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     # hubs / bridges
     ("meethue", "hub/bridge", 3), ("hue.com", "hub/bridge", 2), ("smartthings", "hub/bridge", 2),
     ("home.nest", "hub/bridge", 1), ("aqara", "hub/bridge", 2), ("deconz", "hub/bridge", 2),
-    ("switch-bot", "hub/bridge", 3),
+    ("switch-bot", "hub/bridge", 3), ("home-assistant.io", "hub/bridge", 3),
 ]
 
 # OUI vendor substring -> type (always weak; vendor alone never asserts a product).

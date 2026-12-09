@@ -1,0 +1,17 @@
+id: home-assistant-hub
+name: Home Assistant hub (Home Assistant Green, Yellow or OS install)
+match:
+  domains: ["home-assistant.io"]
+expected_domains: ["home-assistant.io", "nabucasa.com", "github.com", "ghcr.io", "githubusercontent.com", "ntp.org"]
+expected_ports: [443, 80, 123]
+notes: >
+  Based on the Home Assistant installation troubleshooting page and community
+  firewall threads: a hub checks for new versions on version.home-assistant.io
+  and also resolves services.home-assistant.io and checkonline.home-assistant.io,
+  and updates come from github.com and the GitHub container registry
+  (ghcr.io, pkg-containers.githubusercontent.com). When Home Assistant Cloud is
+  set up, the hub keeps an outbound TLS connection to the Nabu Casa remote
+  access servers under nabucasa.com. A hub also talks to the clouds of the
+  devices it controls, so those brands have their own profiles. The profile
+  attaches only when a home-assistant.io host is seen, so github.com or
+  nabucasa.com traffic on its own does not pick it up.

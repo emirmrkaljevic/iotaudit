@@ -1,0 +1,15 @@
+id: aqara-hub
+name: Aqara hub or Aqara camera
+match:
+  domains: ["aqara.com", "aqara.cn", "lumiunited.com"]
+expected_domains: ["aqara.com", "aqara.cn", "lumiunited.com", "ntp.org"]
+expected_ports: [443, 123]
+notes: >
+  Based on Aqara community guides on running Aqara devices locally: to stop
+  an Aqara hub or camera from reaching its cloud, they block outbound traffic
+  to hosts under aqara.com, lumiunited.com and mi.com. Aqara panel hubs have
+  also been observed using regional hosts under aqara.com and aqara.cn.
+  Time sync uses NTP (UDP 123). Zigbee child devices talk to the hub over
+  Zigbee, not Wi-Fi, so they do not appear in a Wi-Fi capture. The profile
+  attaches only when an aqara.com, aqara.cn or lumiunited.com host is seen, so mi.com
+  traffic on its own keeps the Xiaomi profile.
