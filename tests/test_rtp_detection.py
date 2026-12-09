@@ -41,7 +41,9 @@ def _dtls():
 
 def _analyze(tmp_path, gen, count=200, interval=0.02, port=6000):
     pk = []
-    t = time.time()
+    # Start 1 s into a 10 s series bucket, so the stream never crosses a bucket
+    # boundary and the computed duration (and bitrate) does not depend on the clock.
+    t = int(time.time()) // 10 * 10 + 1.0
     for i in range(count):
         p = Ether(bytes(Ether() / IP(src=DEV, dst=PEER) / UDP(sport=50000, dport=port) / Raw(gen(i))))
         p.time = t + i * interval
