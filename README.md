@@ -39,7 +39,7 @@ iotaudit analyze capture.pcap
 - Flags surprising open ports, public DNS, and what changed since last time.
 - Optional Home Assistant export, and shareable reports you can redact.
 
-Current release is **0.1.39**. `iotaudit diff` and `--compare` show what changed since the last audit. A sample report and more detail are in the [usage guide](docs/usage.md) and on the [report page](docs/report.md).
+Current release is **0.1.40**. `iotaudit diff` and `--compare` show what changed since the last audit. A sample report and more detail are in the [usage guide](docs/usage.md) and on the [report page](docs/report.md).
 
 ## MCP server
 

@@ -3,6 +3,18 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.40] - 2026-12-09
+
+### Added
+
+- The device-type guess now uses the mDNS service types a device advertises in PTR and SRV records (for example _googlecast._tcp, _hap._tcp or _ipp._tcp), attributed to the device by the sender MAC. They are listed as `mdns_services` in the JSON audit and appear in the reason line of the guess, such as "mDNS _googlecast -> tv". Only multicast DNS on UDP 5353 counts, so a unicast DNS or LLMNR reply from a resolver or another host cannot label a device, and the DNS-SD meta-query name is ignored.
+- Device profiles for Home Assistant hubs (home-assistant.io, also expecting nabucasa.com, github.com, ghcr.io and githubusercontent.com) and Aqara hubs and cameras (aqara.com, aqara.cn and lumiunited.com). GitHub or Nabu Casa traffic alone does not attach the Home Assistant profile, and mi.com traffic alone keeps the Xiaomi profile. The device-type guess also treats home-assistant.io as a hub signal.
+
+### Fixed
+
+- The device-type guess on a saved audit never received the hostname learned from the capture, so a name such as roborock-vacuum.local did not count. It now does.
+- Hostnames announced only over IPv6 mDNS (ff02::fb) were skipped, because the IPv6 path returned before any DNS parsing. They are now tied to the sender MAC and shown on the device's IPv4 entry.
+
 ## [0.1.39] - 2026-12-06
 
 ### Added
