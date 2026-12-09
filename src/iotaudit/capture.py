@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from collections.abc import Iterable
 
 from .hints import banner_from_payload
@@ -117,6 +118,9 @@ class Collector:
         self.local_sources: dict[str, int] = {}  # private IPv4 source -> packets
         self.hostnames: dict[str, str] = {}  # ip -> name learned from mDNS or DHCP
         self._mac_hostnames: dict[str, str] = {}  # mac -> name from DHCP, applied once the IP is known
+        # mDNS service types a device advertises (_googlecast._tcp etc.), keyed by IPv4 or MAC.
+        self.mdns_services: dict[str, set[str]] = {}
+        self._mac_mdns_services: dict[str, set[str]] = {}
         # Observed LAN reconnaissance: ARP who-has targets and TCP SYN probes.
         self.arp_whohas: dict[str, set[str]] = {}  # device ip -> target IPs
         self.tcp_syns: dict[str, dict[str, set[int]]] = {}  # device ip -> {lan ip: ports}
@@ -153,7 +157,8 @@ class Collector:
             self._apply_mac_hostname(ip.src, pkt[Ether].src)
         if DNS in pkt:
             self._dns(pkt[DNS], ip)
-            self._learn_mdns_names(pkt[DNS])
+            if self._is_mdns(pkt):
+                self._learn_mdns_names(pkt[DNS], pkt)
         self._learn_dhcp(pkt)
         l4 = pkt[TCP] if TCP in pkt else pkt[UDP] if UDP in pkt else None
         if l4 is None:
@@ -197,6 +202,11 @@ class Collector:
         from .traffic import bucket_key
 
         ip6 = pkt[IPv6]
+        # mDNS is often sent only over IPv6 (ff02::fb), so read names and services here too.
+        from scapy.layers.dns import DNS
+
+        if DNS in pkt and self._is_mdns(pkt):
+            self._learn_mdns_names(pkt[DNS], pkt)
         src, dst = ip6.src, ip6.dst
         if Ether in pkt:
             self.v6_macs.setdefault(src, pkt[Ether].src.lower())
@@ -424,15 +434,66 @@ class Collector:
         if ip not in self.hostnames or _better_hostname(name, self.hostnames[ip]):
             self.hostnames[ip] = name
 
-    def _learn_mdns_names(self, dns) -> None:
-        """A and AAAA records in mDNS advertise a device name for a local address."""
+    def _learn_mdns_names(self, dns, pkt=None) -> None:
+        """A and AAAA records in mDNS advertise a device name for a local address.
+
+        PTR and SRV records name the services the device offers (_googlecast._tcp,
+        _hap._tcp and so on), which help guess the device type.
+        """
+        sender_mac = None
+        if pkt is not None and pkt.haslayer("Ether"):
+            sender_mac = str(pkt["Ether"].src).lower()
         for rr in _dns_sections(dns):
-            if getattr(rr, "type", None) not in (1, 28):
+            rtype = getattr(rr, "type", None)
+            if rtype in (12, 33):
+                svc = _mdns_service_type(_dns_name(rr.rrname))
+                if svc:
+                    self._record_mdns_service(svc, sender_mac)
+                if rtype == 12:
+                    svc = _mdns_service_type(_dns_name(getattr(rr, "rdata", "")))
+                    if svc:
+                        self._record_mdns_service(svc, sender_mac)
+                continue
+            if rtype not in (1, 28):
                 continue
             name = _device_hostname(_dns_name(rr.rrname))
             ip = str(getattr(rr, "rdata", "") or "")
             if name and ip:
                 self._record_hostname(ip, name)
+            # An AAAA record names a link-local IPv6 address, so tie the name to the
+            # sender's MAC and apply it once the device's IPv4 address is known.
+            if name and sender_mac:
+                from .enrich import normalize_mac
+
+                key = normalize_mac(sender_mac)
+                if key and (key not in self._mac_hostnames or _better_hostname(name, self._mac_hostnames[key])):
+                    self._mac_hostnames[key] = name
+
+    @staticmethod
+    def _is_mdns(pkt) -> bool:
+        """True for multicast DNS on UDP 5353, not for unicast DNS or LLMNR replies."""
+        from scapy.layers.inet import UDP
+
+        return UDP in pkt and 5353 in (int(pkt[UDP].sport), int(pkt[UDP].dport))
+
+    def _record_mdns_service(self, svc: str, mac: str | None) -> None:
+        if not mac:
+            return
+        from .enrich import normalize_mac
+
+        key = normalize_mac(mac)
+        if key:
+            self._mac_mdns_services.setdefault(key, set()).add(svc)
+
+    def mdns_services_for(self, ip: str, mac: str | None = None) -> list[str]:
+        """mDNS service types advertised by the device, attributed by MAC."""
+        from .enrich import normalize_mac
+
+        out = set(self.mdns_services.get(ip, ()))
+        key = normalize_mac(mac) or normalize_mac(self.macs.get(ip))
+        if key:
+            out |= self._mac_mdns_services.get(key, set())
+        return sorted(out)
 
     def _learn_dhcp(self, pkt) -> None:
         """DHCP hostname (option 12) on a request or ACK, keyed by leased IP or MAC."""
@@ -693,6 +754,20 @@ def _device_hostname(name: str) -> str | None:
     if len(labels) == 1:
         return name
     return None
+
+
+_MDNS_SERVICE = re.compile(r"(?:^|\.)(_[a-z0-9-]+\._(?:tcp|udp))\.local$")
+_MDNS_META = {"_services._dns-sd._udp"}
+
+
+def _mdns_service_type(name: str) -> str | None:
+    """Service type such as _googlecast._tcp from an mDNS PTR/SRV owner or target."""
+    n = (name or "").strip().rstrip(".").lower()
+    m = _MDNS_SERVICE.search(n)
+    # The DNS-SD meta-query name lists service types, it is not a service itself.
+    if not m or m.group(1) in _MDNS_META or "_dns-sd." in n:
+        return None
+    return m.group(1)
 
 
 def _better_hostname(new: str, old: str) -> bool:

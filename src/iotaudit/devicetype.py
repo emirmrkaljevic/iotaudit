@@ -254,6 +254,8 @@ def type_from_report(device: dict) -> dict:
     return identify_device_type(
         open_ports=open_ports,
         domains=domains,
+        mdns=device.get("mdns_services"),
         vendor=device.get("vendor"),
+        hostname=device.get("hostname"),
         dest_ports=dest_ports,
     )

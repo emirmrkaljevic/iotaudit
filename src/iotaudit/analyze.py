@@ -228,6 +228,9 @@ def build_devices(
     for dest in devices.values():
         if not dest.hostname:
             dest.hostname = col.hostname_for(dest.ip, dest.mac)
+        services_for = getattr(col, "mdns_services_for", None)
+        if services_for:
+            dest.__dict__["mdns_services"] = services_for(dest.ip, dest.mac)
         dest.vendor = mac_vendor(dest.mac)
         for d in list(dest.destinations.values()) + list(dest.lan_peers.values()):
             _enrich(d, geo, col.dns)
@@ -278,6 +281,8 @@ def build_devices(
             ],
             "open_ports": dest.open_ports,
             "vendor": dest.vendor,
+            "hostname": dest.hostname,
+            "mdns_services": list(dest.__dict__.get("mdns_services") or []),
         })
         dest.__dict__["lan_scan"] = lan_scan_for(dest.ip, col)
         dest.findings = findings_for(dest)
@@ -363,6 +368,8 @@ def to_dict(dev: Device) -> dict:
     }
     if dev.__dict__.get("lan_scan"):
         d["lan_scan"] = dev.__dict__["lan_scan"]
+    if dev.__dict__.get("mdns_services"):
+        d["mdns_services"] = list(dev.__dict__["mdns_services"])
     d["device_type"] = dev.__dict__.get("device_type")
     if not d["device_type"]:
         from .devicetype import type_from_report
