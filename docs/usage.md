@@ -33,7 +33,7 @@ pip install "iotaudit[pdf]"
 pipx install "git+https://github.com/emirmrkaljevic/iotaudit"
 ```
 
-Capturing needs root (`sudo`). The optional port scan needs `nmap`. With `--device`, `capture` and `analyze` scan that device by default. If `nmap` is missing or the scan fails, iotaudit prints why, still writes the report without open-port results, and notes the skipped scan in the report header. Pass `--no-scan` to leave the scan out. The scan covers nmap's top 200 TCP ports plus a short second pass over risky IoT ports that are outside that list: ONVIF 8899, Tuya local 6668, ADB 5555, MQTT 1883, Telnet on 2323, TR-069 7547, RTSP 8554, and the DVR control ports 34567 and 37777.
+Capturing needs root (`sudo`). The optional port scan needs `nmap`. With `--device`, `capture` and `analyze` scan that device by default. If `nmap` is missing or the scan fails, iotaudit prints why, still writes the report without open-port results, and notes the skipped scan in the report header. Pass `--no-scan` to leave the scan out. A scan that nmap could not finish (an error exit, a timeout, or a UDP scan without root) counts as failed, so it never shows up as a device with no open ports. The scan covers nmap's top 200 TCP ports plus a short second pass over risky IoT ports that are outside that list: ONVIF 8899, Tuya local 6668, ADB 5555, MQTT 1883, Telnet on 2323, TR-069 7547, RTSP 8554, and the DVR control ports 34567 and 37777.
 
 ## Country database
 

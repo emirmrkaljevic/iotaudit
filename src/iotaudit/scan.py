@@ -33,6 +33,45 @@ RISKY_PORTS = {
 IOT_EXTRA_PORTS = sorted(RISKY_PORTS)
 
 
+class ScanFailed(RuntimeError):
+    """nmap ran but did not produce a usable result."""
+
+
+def _nmap_reason(stderr: str) -> str:
+    """The most useful line of nmap's error output, kept short."""
+    lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip()]
+    for ln in lines:
+        low = ln.lower()
+        if "root privileges" in low or "quitting" in low or "failed" in low or "error" in low:
+            return ln[:200]
+    return lines[0][:200] if lines else ""
+
+
+def _run_nmap(args: list[str], ip: str, timeout: int) -> list[dict]:
+    """Run nmap once and parse its XML. Raises ScanFailed instead of returning
+    an empty list, so a failed run is never read as "no open ports"."""
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise ScanFailed(f"nmap did not finish on {ip} within {timeout} s.") from exc
+    except OSError as exc:
+        raise ScanFailed(f"could not run nmap: {exc}") from exc
+    out = r.stdout or ""
+    finished = "</nmaprun>" in out
+    if r.returncode != 0 and not finished:
+        reason = _nmap_reason(r.stderr)
+        if "root privileges" in reason.lower():
+            reason += " Run again with sudo, or leave out the UDP scan."
+        raise ScanFailed(f"nmap failed on {ip} (exit code {r.returncode})"
+                         + (f": {reason}" if reason else "."))
+    if not finished:
+        raise ScanFailed(f"nmap output for {ip} was cut off, so the open ports are unknown.")
+    try:
+        return parse_nmap_xml(out)
+    except ET.ParseError as exc:
+        raise ScanFailed(f"nmap output for {ip} could not be read ({exc}).") from exc
+
+
 def nmap_scan(ip: str, top_ports: int = 200, udp: bool = False, timeout: int = 300) -> list[dict]:
     if not ipaddress.ip_address(ip).is_private:
         raise ValueError("iotaudit only scans devices on your private LAN.")
@@ -41,16 +80,14 @@ def nmap_scan(ip: str, top_ports: int = 200, udp: bool = False, timeout: int = 3
     args = ["nmap", "-Pn", "-sV", "--version-light", "--top-ports", str(top_ports), "-oX", "-", ip]
     if udp:
         args.insert(1, "-sU")
-    r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
-    found = parse_nmap_xml(r.stdout)
+    found = _run_nmap(args, ip, timeout)
     if udp:
         return found
     extra = ["nmap", "-Pn", "-sV", "--version-light",
              "-p", ",".join(str(p) for p in IOT_EXTRA_PORTS), "-oX", "-", ip]
     try:
-        r2 = subprocess.run(extra, capture_output=True, text=True, timeout=timeout)
-        more = parse_nmap_xml(r2.stdout)
-    except (OSError, subprocess.SubprocessError, ET.ParseError):
+        more = _run_nmap(extra, ip, timeout)
+    except ScanFailed:
         # The main scan already worked. Keep its result rather than lose it.
         return found
     return merge_scans(found, more)

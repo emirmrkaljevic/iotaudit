@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A port scan that nmap could not finish was read as a device with no open ports. A UDP scan without root, an nmap error exit, a timeout or cut-off XML output now counts as a failed scan: `iotaudit scan` prints the reason (with a hint to use sudo when nmap asks for root), and `capture`, `analyze` and `auto` note the skipped scan in the report instead of showing an empty port list. A failed second pass over the IoT ports still keeps the main scan result.
+
 ## [0.1.40] - 2026-12-09
 
 ### Added
