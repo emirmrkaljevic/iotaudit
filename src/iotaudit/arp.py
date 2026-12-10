@@ -20,6 +20,45 @@ import warnings
 
 from .enrich import normalize_mac
 
+PROC_ROUTE = "/proc/net/route"
+PROC_IP_FORWARD = "/proc/sys/net/ipv4/ip_forward"
+
+
+def _run(cmd: list[str]) -> str:
+    """stdout of a system tool, or "" when the tool is missing or fails to start.
+    Minimal systems and containers often ship without ip, route or sysctl."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except OSError:
+        return ""
+    return r.stdout or ""
+
+
+def _read(path: str) -> str:
+    try:
+        with open(path, encoding="ascii", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def parse_proc_route(text: str) -> tuple[str | None, str | None]:
+    """(interface, gateway IPv4) of the default route in Linux /proc/net/route.
+    Addresses there are little-endian hex, e.g. 0100A8C0 is 192.168.0.1."""
+    for line in text.splitlines()[1:]:
+        cols = line.split()
+        if len(cols) < 3 or cols[1] != "00000000":
+            continue
+        try:
+            raw = bytes.fromhex(cols[2])[::-1]
+        except ValueError:
+            continue
+        if len(raw) != 4:
+            continue
+        gw = str(ipaddress.IPv4Address(raw))
+        return cols[0], (gw if gw != "0.0.0.0" else None)
+    return None, None
+
 
 class IPForwarding:
     """Enable OS IP forwarding; restore the prior value on exit."""
@@ -31,14 +70,35 @@ class IPForwarding:
         self.prev: str | None = None
 
     def _get(self) -> str | None:
-        r = subprocess.run(["sysctl", "-n", self.key], capture_output=True, text=True, check=False)
-        return r.stdout.strip() if r.returncode == 0 else None
+        try:
+            r = subprocess.run(["sysctl", "-n", self.key], capture_output=True, text=True, check=False)
+        except OSError:
+            r = None
+        if r is not None and r.returncode == 0:
+            return r.stdout.strip()
+        if platform.system() == "Linux":
+            return _read(PROC_IP_FORWARD).strip() or None
+        return None
+
+    def _set(self, value: str) -> None:
+        try:
+            subprocess.run(["sysctl", "-w", f"{self.key}={value}"],
+                           capture_output=True, text=True, check=False)
+            return
+        except OSError:
+            pass
+        if platform.system() == "Linux":
+            try:
+                with open(PROC_IP_FORWARD, "w", encoding="ascii") as fh:
+                    fh.write(value + "\n")
+            except OSError:
+                pass
 
     def __enter__(self):
         if not self.key:
             raise RuntimeError("IP forwarding toggle is only supported on macOS and Linux.")
         self.prev = self._get()
-        subprocess.run(["sysctl", "-w", f"{self.key}=1"], capture_output=True, text=True, check=False)
+        self._set("1")
         now = self._get()
         if now != "1":
             raise RuntimeError(
@@ -50,8 +110,7 @@ class IPForwarding:
 
     def __exit__(self, *exc):
         if self.prev is not None:
-            subprocess.run(["sysctl", "-w", f"{self.key}={self.prev}"],
-                           capture_output=True, text=True, check=False)
+            self._set(self.prev)
         return False
 
 
@@ -63,16 +122,14 @@ def _require_private(*ips: str) -> None:
 
 def default_gateway() -> str | None:
     if platform.system() == "Darwin":
-        r = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True, check=False)
-        for line in r.stdout.splitlines():
+        for line in _run(["route", "-n", "get", "default"]).splitlines():
             if "gateway:" in line:
                 return line.split(":", 1)[1].strip()
-    else:
-        r = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True, check=False)
-        parts = r.stdout.split()
-        if "via" in parts:
-            return parts[parts.index("via") + 1]
-    return None
+        return None
+    parts = _run(["ip", "route", "show", "default"]).split()
+    if "via" in parts:
+        return parts[parts.index("via") + 1]
+    return parse_proc_route(_read(PROC_ROUTE))[1]
 
 
 def resolve_iface(iface: str | None = None) -> str:
@@ -80,8 +137,7 @@ def resolve_iface(iface: str | None = None) -> str:
     if iface and iface not in ("auto", "any", "default"):
         return iface
     if platform.system() == "Darwin":
-        r = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True, check=False)
-        for line in r.stdout.splitlines():
+        for line in _run(["route", "-n", "get", "default"]).splitlines():
             if line.strip().startswith("interface:"):
                 return line.split(":", 1)[1].strip()
     try:
@@ -94,10 +150,12 @@ def resolve_iface(iface: str | None = None) -> str:
     except Exception:  # noqa: BLE001
         pass
     if platform.system() != "Darwin":
-        r = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True, check=False)
-        parts = r.stdout.split()
+        parts = _run(["ip", "route", "show", "default"]).split()
         if "dev" in parts:
             return parts[parts.index("dev") + 1]
+        dev = parse_proc_route(_read(PROC_ROUTE))[0]
+        if dev:
+            return dev
     raise RuntimeError("Could not resolve capture interface; pass --iface en0 (or your Wi-Fi iface).")
 
 
@@ -112,8 +170,7 @@ def our_mac(iface: str) -> str:
     except Exception:  # noqa: BLE001
         pass
     if platform.system() == "Darwin":
-        r = subprocess.run(["ifconfig", iface], capture_output=True, text=True, check=False)
-        for line in r.stdout.splitlines():
+        for line in _run(["ifconfig", iface]).splitlines():
             if "ether" in line:
                 mac = normalize_mac(line.split()[1])
                 if mac:

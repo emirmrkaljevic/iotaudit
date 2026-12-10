@@ -7,6 +7,7 @@ from __future__ import annotations
 import ipaddress
 import platform
 import re
+import shutil
 import socket
 import subprocess
 
@@ -144,10 +145,41 @@ def parse_arp_a(text: str) -> dict[str, str]:
     return out
 
 
+PROC_ARP = "/proc/net/arp"
+
+
+def parse_proc_arp(text: str) -> dict[str, str]:
+    """Parse Linux /proc/net/arp into {ip: normalized_mac}. Skips incomplete
+    entries (flags 0x0) and all-zero MACs."""
+    out: dict[str, str] = {}
+    for line in text.splitlines()[1:]:
+        cols = line.split()
+        if len(cols) < 4 or cols[2] == "0x0":
+            continue
+        mac = normalize_mac(cols[3])
+        if mac and mac not in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"):
+            out[cols[0]] = mac
+    return out
+
+
 def _arp_table() -> dict[str, str]:
-    cmd = ["arp", "-a"] if platform.system() == "Darwin" else ["ip", "neigh"]
-    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    return parse_arp_a(r.stdout)
+    """The OS neighbour cache. Falls back to /proc/net/arp on Linux when the
+    ip tool is missing, and to an empty table when nothing can be read, so a
+    missing system tool never throws away what the ARP sweep already found."""
+    darwin = platform.system() == "Darwin"
+    cmd = ["arp", "-a"] if darwin else ["ip", "neigh"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        table = parse_arp_a(r.stdout)
+    except OSError:
+        table = {}
+    if table or darwin:
+        return table
+    try:
+        with open(PROC_ARP, encoding="ascii", errors="replace") as fh:
+            return parse_proc_arp(fh.read())
+    except OSError:
+        return {}
 
 
 def _ping_sweep(cidr: str, timeout: float = 0.3) -> None:
@@ -158,15 +190,20 @@ def _ping_sweep(cidr: str, timeout: float = 0.3) -> None:
         return
     if net.num_addresses > 512:
         return
+    if not shutil.which("ping"):
+        return
     procs = []
     for host in net.hosts():
         flag = "-c" if platform.system() != "Windows" else "-n"
         # Fire-and-forget; don't wait for each individually.
-        procs.append(subprocess.Popen(
-            ["ping", flag, "1", "-W", "1" if platform.system() == "Darwin" else str(int(timeout * 1000)),
-             str(host)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        ))
+        try:
+            procs.append(subprocess.Popen(
+                ["ping", flag, "1", "-W",
+                 "1" if platform.system() == "Darwin" else str(int(timeout * 1000)), str(host)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ))
+        except OSError:
+            break
         if len(procs) >= 64:
             for p in procs:
                 try:

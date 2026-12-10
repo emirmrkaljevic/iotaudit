@@ -8,6 +8,7 @@ All notable changes to iotaudit are documented here. This project follows
 ### Fixed
 
 - A port scan that nmap could not finish was read as a device with no open ports. A UDP scan without root, an nmap error exit, a timeout or cut-off XML output now counts as a failed scan: `iotaudit scan` prints the reason (with a hint to use sudo when nmap asks for root), and `capture`, `analyze` and `auto` note the skipped scan in the report instead of showing an empty port list. A failed second pass over the IoT ports still keeps the main scan result.
+- LAN discovery and ARP mode crashed on systems without the `ip`, `arp`, `ping` or `sysctl` tools (minimal installs and containers), even after the ARP sweep had found devices. A missing tool is now skipped: on Linux the neighbour cache, default gateway and interface are read from /proc/net/arp and /proc/net/route, and IP forwarding falls back to /proc/sys/net/ipv4/ip_forward.
 
 ## [0.1.40] - 2026-12-09
 
