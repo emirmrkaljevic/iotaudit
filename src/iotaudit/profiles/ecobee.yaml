@@ -1,0 +1,14 @@
+id: ecobee
+name: ecobee smart thermostat
+match:
+  domains: ["ecobee.com"]
+expected_domains: ["ecobee.com", "ntp.org"]
+expected_ports: [443, 8089, 8190, 123]
+notes: >
+  Based on the ecobee network security note for corporate networks: the
+  thermostat opens a TLS connection to ecobee.com on TCP 8089 rather than
+  443, and has no open ports apart from ping. Owners who filter traffic
+  report newer firmware on idt.ecobee.com port 8190, plus HTTPS to
+  other ecobee.com hosts for firmware and events. The profile attaches
+  only on an ecobee.com host, so plain NTP or Amazon traffic does not
+  pick it up.

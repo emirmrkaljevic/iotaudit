@@ -1,0 +1,12 @@
+id: tado
+name: tado smart thermostat or internet bridge
+match:
+  domains: ["tado.com"]
+expected_domains: ["tado.com", "ntp.org"]
+expected_ports: [443, 123]
+notes: >
+  Based on the tado help center: the internet bridge connects outbound
+  to the tado servers and must be able to reach app.tado.com; no port
+  forwarding is needed. Expect HTTPS (443) to tado.com hosts and NTP
+  for time. The profile attaches only when a tado.com host is seen, so
+  plain NTP or cloud provider traffic does not pick it up.

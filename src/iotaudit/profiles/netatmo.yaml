@@ -1,0 +1,13 @@
+id: netatmo
+name: Netatmo weather station, thermostat, camera or doorbell
+match:
+  domains: ["netatmo.net"]
+expected_domains: ["netatmo.net", "netatmo.com", "ntp.org"]
+expected_ports: [443, 80, 500, 4500, 25050, 123]
+notes: >
+  Based on the official Netatmo advanced network troubleshooting guides:
+  products need access to *.netatmo.com and *.netatmo.net, the weather
+  station and cameras use UDP 500 and 4500 toward netatmo.net hosts, and
+  the thermostat relay needs port 25050. The profile attaches only when
+  a netatmo.net host is seen, so a phone that opens the netatmo.com
+  website or app is not labelled as a Netatmo device.

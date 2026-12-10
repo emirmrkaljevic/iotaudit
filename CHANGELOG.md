@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- Device profiles for Netatmo weather stations, thermostats and cameras (netatmo.net, with the documented UDP 500 and 4500 and the relay port 25050), ecobee thermostats (ecobee.com, with the documented TLS port 8089 and port 8190 used by newer firmware) and tado thermostats and internet bridges (tado.com over HTTPS). A visit to the netatmo.com website alone does not attach the Netatmo profile, and plain NTP or cloud provider traffic attaches none of them.
+
 ### Fixed
 
 - A port scan that nmap could not finish was read as a device with no open ports. A UDP scan without root, an nmap error exit, a timeout or cut-off XML output now counts as a failed scan: `iotaudit scan` prints the reason (with a hint to use sudo when nmap asks for root), and `capture`, `analyze` and `auto` note the skipped scan in the report instead of showing an empty port list. A failed second pass over the IoT ports still keeps the main scan result.
