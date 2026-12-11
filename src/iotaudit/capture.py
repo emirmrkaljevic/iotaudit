@@ -13,14 +13,22 @@ TLS_VERSIONS = {0x0301: "TLS1.0", 0x0302: "TLS1.1", 0x0303: "TLS1.2", 0x0304: "T
 HTTP_METHODS = (b"GET ", b"POST ", b"PUT ", b"HEAD ", b"DELETE ", b"PATCH ", b"OPTIONS ")
 
 
+# Home LANs are almost always a /24 inside these ranges, so an address ending in
+# .255 there is taken to be the subnet broadcast. Outside them it is an ordinary
+# host: cloud providers hand out addresses such as x.y.z.255 from larger blocks.
+_HOME_LAN_V4 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
 def is_broadcast_or_multicast(ip: str) -> bool:
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    return a.is_multicast or a.is_reserved or str(a).endswith(".255") or ip in (
-        "255.255.255.255", "0.0.0.0",
-    )
+    if a.is_multicast or a.is_reserved or a.is_unspecified:
+        return True
+    if a.version == 4 and str(a).endswith(".255"):
+        return any(a in net for net in _HOME_LAN_V4)
+    return False
 
 
 def is_private(ip: str) -> bool:

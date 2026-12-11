@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Any IPv4 address ending in .255 was treated as a subnet broadcast, so traffic to a cloud server on such an address (cloud providers hand them out from larger blocks) was filed under LAN broadcasts and left out of the internet destinations and the grade. The .255 rule now applies only inside the home LAN ranges 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16; 255.255.255.255, 0.0.0.0 and multicast are still broadcasts everywhere.
+
 ## [0.1.41] - 2026-12-10
 
 ### Added
