@@ -1,0 +1,16 @@
+id: petlibro-feeder
+name: PETLIBRO smart feeder or fountain
+match:
+  domains: ["petlibro.com"]
+expected_domains: ["petlibro.com", "ntp.org"]
+expected_ports: [1883, 443, 123]
+notes: >
+  Based on a community open source integration and its networking notes, not
+  on a vendor statement. PETLIBRO devices connect to mqtt.us.petlibro.com over
+  plain MQTT on TCP 1883 with no TLS, and the phone app uses HTTPS to
+  api.us.petlibro.com. At least one firmware was reported to also query the
+  public DNS server 8.8.4.4 next to the one your router hands out. Other
+  regions may use other hostnames. The vendor's setup help says the feeder
+  needs a 2.4 GHz network. NTP is listed because devices commonly set their
+  clock, not because a source documents it. It attaches only on a petlibro.com
+  host.

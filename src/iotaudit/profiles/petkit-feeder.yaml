@@ -1,0 +1,18 @@
+id: petkit-feeder
+name: PETKIT smart feeder or fountain (EU cloud)
+match:
+  domains: ["eu-pet.com", "petkt.com"]
+expected_domains: ["eu-pet.com", "petkt.com", "iotgds.aliyuncs.com", "iot-as-mqtt.eu-central-1.aliyuncs.com", "ntp.org"]
+expected_ports: [80, 443, 123]
+notes: >
+  Based on published community reverse engineering of a PETKIT Fresh Element
+  Solo (firmware 1.267) and an Eversweet fountain, not on a vendor statement.
+  The feeder polls api.eu-pet.com over plain HTTP on port 80 roughly every 11
+  seconds and keeps an MQTT session on TCP 443 to an Alibaba Cloud IoT host
+  (a mqtt.iotgds.aliyuncs.com or iot-as-mqtt.eu-central-1.aliyuncs.com name).
+  Fountains also use api-eu.petkt.com. So plaintext HTTP to the vendor host is
+  expected for this model, which is worth knowing when you read the
+  encryption result. Hosts for other regions are not documented here, and the
+  profile does not list the shared aliyuncs.com domain as a whole. NTP is
+  listed because devices commonly set their clock, not because a source
+  documents it. It attaches only on a PETKIT cloud host.
