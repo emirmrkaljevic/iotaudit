@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .enrich import is_likely_iot, mac_vendor
+from .upnp import _local_url, open_local
 
 # Port open -> (label template with evidence, confidence)
 PORT_HINTS = {
@@ -92,7 +93,7 @@ def http_title(ip: str, port: int = 80, timeout: float = 0.8) -> str | None:
             headers={"User-Agent": "iotaudit/0.0.1"},
             method="GET",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_local(req, timeout) as resp:
             body = resp.read(8192).decode("utf-8", "replace")
         m = re.search(r"<title[^>]*>([^<]+)</title>", body, re.I)
         return m.group(1).strip() if m else None
@@ -125,9 +126,9 @@ def ssdp_search(timeout: float = 2.0) -> dict[str, dict]:
                     k, _, v = line.partition(":")
                     info[k.strip().lower()] = v.strip()
             loc = info.get("location")
-            if loc and "friendly_name" not in info:
+            if loc and "friendly_name" not in info and _local_url(loc):
                 try:
-                    with urllib.request.urlopen(loc, timeout=0.8) as resp:
+                    with open_local(urllib.request.Request(loc), 0.8) as resp:
                         xml = resp.read(65536)
                     root = ET.fromstring(xml)
 

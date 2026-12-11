@@ -50,6 +50,26 @@ def _local_url(url: str) -> bool:
     return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
+class _LocalRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only when it points at another private address over plain http."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _local_url(urljoin(req.full_url, newurl)):
+            return None  # the 3xx answer is returned as is; nothing leaves the LAN
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+# No proxy handler: a http_proxy variable must never carry LAN requests to an outside host.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _LocalRedirects)
+
+
+def open_local(req: urllib.request.Request, timeout: float):
+    """urlopen for LAN-only fetches: private http targets, no proxies, no redirects off the LAN."""
+    if not _local_url(req.full_url):
+        raise ValueError(f"refusing non-local URL: {req.full_url}")
+    return _OPENER.open(req, timeout=timeout)
+
+
 def discover(timeout: float = 3.0) -> list[str]:
     """SSDP M-SEARCH for IGDs; returns unique LOCATION URLs on private addresses."""
     found: list[str] = []
@@ -82,7 +102,7 @@ def _fetch(url: str, data: bytes | None = None, headers: dict | None = None,
         raise ValueError(f"refusing non-local UPnP URL: {url}")
     req = urllib.request.Request(url, data=data, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (local http only)
+        with open_local(req, timeout) as r:
             return r.status, r.read(MAX_BODY)
     except urllib.error.HTTPError as e:  # SOAP faults come back as HTTP 500
         return e.code, e.read(MAX_BODY)
