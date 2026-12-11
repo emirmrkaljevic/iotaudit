@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- Device profiles for Nanoleaf light panels, shapes and bulbs (the daemon, collector, health, apollo, iaso and firmware hosts under nanoleaf.me, with the local OpenAPI port 16021) and Rachio sprinkler controllers (rach.io, with secure MQTT on 8883 plus HTTPS, HTTP and NTP). A visit to the www.nanoleaf.me shop or the rachio.com website attaches neither. The device-type guess treats Nanoleaf hosts and the _nanoleafapi._tcp and _nanoleafms._tcp mDNS services as plug/bulb evidence.
+
 ### Fixed
 
 - Host headers in plaintext HTTP are read more carefully. An IPv6 literal such as `[2001:db8::1]:8080` became the bogus domain "[2001", and an IP-only Host was listed as a domain; neither is listed now. A trailing dot and the port are dropped, so `api.example.com.` and `api.example.com:8080` show as `api.example.com`. Requests from firmware that ends header lines with a bare LF now yield their Host too, and a "Host:" line in the request body is no longer read as a header. TLS SNI names get the same cleanup.

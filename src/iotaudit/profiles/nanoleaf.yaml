@@ -1,0 +1,17 @@
+id: nanoleaf
+name: Nanoleaf light panels, shapes or bulbs
+match:
+  domains: ["daemon.nanoleaf.me", "collector.nanoleaf.me", "health.nanoleaf.me",
+            "apollo.nanoleaf.me", "iaso.nanoleaf.me", "firmware.nanoleaf.me"]
+expected_domains: ["nanoleaf.me", "ntp.org"]
+expected_ports: [443, 123, 16021]
+notes: >
+  Based on Nanoleaf forum answers from Nanoleaf staff and owner captures:
+  controllers call daemon, collector, health, apollo, iaso and firmware
+  hosts under nanoleaf.me for firmware updates, cloud features and voice
+  assistant links, often every few minutes. Older Shapes firmware also
+  tried MQTT on TCP 1883 to cloud addresses, which Nanoleaf called a bug
+  and removed in a later release. Local control uses the documented
+  OpenAPI on TCP 16021, found over mDNS as _nanoleafapi._tcp. The profile
+  attaches only on one of the device hosts, so a visit to the
+  www.nanoleaf.me shop does not pick it up.

@@ -1,0 +1,14 @@
+id: rachio
+name: Rachio smart sprinkler controller
+match:
+  domains: ["rach.io"]
+expected_domains: ["rach.io", "ntp.org"]
+expected_ports: [8883, 443, 80, 123]
+notes: >
+  Based on the Rachio advanced Wi-Fi troubleshooting page and owner
+  captures: the controller makes only outbound connections, to DNS (53),
+  secure MQTT on TCP 8883 (mqtt.rach.io), HTTPS (443), HTTP (80) and NTP
+  (123, usually pool.ntp.org). Nothing needs to be forwarded to it. The
+  service runs on cloud addresses that change, so filter by name rather
+  than IP. The profile attaches on a rach.io host, so a visit to the
+  rachio.com website does not pick it up.

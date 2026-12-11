@@ -65,6 +65,7 @@ MDNS_SIGNALS: dict[str, list[tuple[str, int]]] = {
     "hap": [("hub/bridge", 1)], "homekit": [("hub/bridge", 1)],
     "hue": [("hub/bridge", 3)], "matter": [("hub/bridge", 2)], "matterc": [("hub/bridge", 2)],
     "miio": [("plug/bulb", 1), ("robot-vacuum", 1)],
+    "nanoleafapi": [("plug/bulb", 3)], "nanoleafms": [("plug/bulb", 3)],
     "axis-video": [("camera", 3)], "rtsp": [("camera", 3)], "dahua": [("camera", 3)],
 }
 
@@ -107,7 +108,7 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     ("lifx", "plug/bulb", 3), ("yeelight", "plug/bulb", 2), ("wizconnected", "plug/bulb", 3),
     ("wiz.world", "plug/bulb", 3),
     ("shelly", "plug/bulb", 2), ("sonoff", "plug/bulb", 2), ("ewelink", "plug/bulb", 2),
-    ("govee", "plug/bulb", 2),
+    ("govee", "plug/bulb", 2), ("nanoleaf", "plug/bulb", 3),
     # hubs / bridges
     ("meethue", "hub/bridge", 3), ("hue.com", "hub/bridge", 2), ("smartthings", "hub/bridge", 2),
     ("home.nest", "hub/bridge", 1), ("aqara", "hub/bridge", 2), ("deconz", "hub/bridge", 2),
