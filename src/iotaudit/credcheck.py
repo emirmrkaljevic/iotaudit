@@ -15,6 +15,8 @@ Design rules, enforced here:
 
 from __future__ import annotations
 
+import ftplib
+import http.client
 import ipaddress
 import socket
 import time
@@ -106,11 +108,15 @@ def _try_each(service: str, port: int, defaults, attempt_fn, delay: float) -> Cr
         tried += 1
         try:
             ok = attempt_fn(user, pwd)
-        except (OSError, EOFError) as e:
+        except (OSError, EOFError, ftplib.Error, http.client.HTTPException) as e:
             return CredResult(service, port, False, tried, error=f"{type(e).__name__}: {e}")
         if ok:
             return CredResult(service, port, True, tried, username=user, note=note)
     return CredResult(service, port, False, tried)
+
+
+class NoLoginAsked(OSError):
+    """The service does not ask for a login, so a default login cannot be tested."""
 
 
 # --- real connectors (thin; network I/O only) --------------------------------
@@ -152,20 +158,36 @@ def _telnet_attempt(host: str, port: int, timeout: float):
 
 def _http_basic_attempt(host: str, port: int, timeout: float, scheme: str = "http"):
     import base64
-    import http.client
 
-    def attempt(user: str, pwd: str) -> bool:
-        conn_cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+    conn_cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+
+    def request(headers: dict):
         conn = conn_cls(host, port, timeout=timeout)
         try:
-            token = base64.b64encode(f"{user}:{pwd}".encode()).decode()
-            conn.request("GET", "/", headers={"Authorization": f"Basic {token}"})
+            conn.request("GET", "/", headers=headers)
             r = conn.getresponse()
             r.read()
-            # 401/403 => rejected. 200/30x with Basic realm requested => accepted.
-            return r.status not in (401, 403)
+            return r.status, r.getheader("WWW-Authenticate") or ""
         finally:
             conn.close()
+
+    state: dict = {}
+
+    def attempt(user: str, pwd: str) -> bool:
+        if "baseline" not in state:
+            # Without credentials first: a page that opens for everyone says nothing about logins.
+            status, auth = request({})
+            if status not in (401, 403):
+                raise NoLoginAsked(f"the page at / answered HTTP {status} without a login, "
+                                   "so there is no login to test")
+            if auth and "basic" not in auth.lower():
+                raise NoLoginAsked("the device asks for a login scheme other than HTTP Basic, "
+                                   "which this check does not try")
+            state["baseline"] = status
+        token = base64.b64encode(f"{user}:{pwd}".encode()).decode()
+        status, _ = request({"Authorization": f"Basic {token}"})
+        # Still 401/403/407 => rejected. Anything else after a 401 baseline => the login passed.
+        return status not in (401, 403, 407)
     return attempt
 
 
