@@ -3,6 +3,18 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.43] - 2026-12-11
+
+### Added
+
+- Device profiles for PETKIT smart feeders and fountains (api.eu-pet.com over plain HTTP on port 80, api-eu.petkt.com, and the Alibaba Cloud IoT MQTT host on port 443) and PETLIBRO smart feeders and fountains (mqtt.us.petlibro.com over plain MQTT on port 1883, and api.us.petlibro.com), taken from published community reverse engineering. They attach only on a vendor cloud host, and the PETKIT profile does not treat the shared aliyuncs.com domain as expected as a whole.
+
+### Fixed
+
+- The default-login check no longer reports a web page that opens without any login as an accepted default login. It first asks for the page without credentials, and a page that answers anything other than 401 or 403 is reported as having no login to test. Devices that use Digest authentication are skipped with a reason, and a login that passes to a missing page now counts as accepted. FTP server errors such as "421 too many connections" and malformed HTTP replies are reported as "could not run" instead of ending the run with an exception.
+- LAN-only fetches (the UPnP router audit, the SSDP device description and the web page title probe) no longer follow a redirect to an address outside the home network, no longer go through an HTTP proxy set in the environment, and the SSDP description is only fetched from a private http address.
+- Silent 10 second buckets are now counted as idle. A gap between two bursts is no longer folded into the burst, and the "uploads while idle" verdict compares bursts against the quiet time in between, so a device that sends in short bursts with silence between them is no longer judged as always sending at the burst rate.
+
 ## [0.1.42] - 2026-12-11
 
 ### Added
