@@ -113,12 +113,19 @@ def detect_bursts(series: dict[int, int], idle_threshold_bps: float = TELEMETRY_
     if not series:
         return []
     keys = sorted(series)
-    periods = []
+    periods: list[dict] = []
     cur = None
     for k in keys:
         bps = series[k] * 8 / BUCKET_S
         kind = "active" if bps >= idle_threshold_bps else "idle"
-        if cur and cur["kind"] == kind and k <= cur["end"] + BUCKET_S:
+        if cur and k > cur["end"]:
+            # Buckets without any packet are silent, so they are idle, never part of a burst.
+            if cur["kind"] == "idle":
+                cur["end"] = k
+            else:
+                periods.append(cur)
+                cur = {"kind": "idle", "start": cur["end"], "end": k, "bytes": 0}
+        if cur and cur["kind"] == kind:
             cur["end"] = k + BUCKET_S
             cur["bytes"] += series[k]
         else:

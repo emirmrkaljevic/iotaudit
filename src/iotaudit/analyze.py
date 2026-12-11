@@ -28,6 +28,7 @@ from .hints import hints_for_device
 from .models import Destination, Device, TrafficClass
 from .profiles import is_expected, load_profiles, match_profile
 from .traffic import (
+    BUCKET_S,
     PATTERN_DISPLAY,
     classify_traffic,
     detect_bursts,
@@ -144,9 +145,16 @@ def _enrich(d: Destination, geo: Geo, dns_map: dict) -> None:
 def _idle_upload_verdict(device: Device) -> str:
     """Compare low-activity baseline vs larger outbound bursts on internet destinations."""
     series = device.series_total or {}
-    if len(series) < 3:
+    if not series:
         return "insufficient data"
-    rates = sorted(v * 8 / 10 for v in series.values())
+    # The series only holds 10 s buckets that carried traffic. Silent buckets between the first
+    # and last packet count as zero, otherwise a device that is quiet between bursts looks
+    # like it always sends at the burst rate and no spike ever stands out.
+    first, last = min(series), max(series)
+    buckets = (last - first) // BUCKET_S + 1
+    if buckets < 3:
+        return "insufficient data"
+    rates = sorted(series.get(first + i * BUCKET_S, 0) * 8 / BUCKET_S for i in range(buckets))
     n = max(1, len(rates) // 5)
     baseline = sum(rates[:n]) / n
     threshold = max(baseline * 3, 50_000)
