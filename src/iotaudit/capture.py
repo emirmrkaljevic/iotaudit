@@ -72,12 +72,42 @@ def parse_client_hello(payload: bytes) -> tuple[str | None, str | None]:
 
 
 def parse_http_host(payload: bytes) -> str | None:
+    """Host header name of a plaintext HTTP request, None if not HTTP.
+
+    Returns "" for a request without a usable name: no Host header, or a
+    Host that is only an IP address. Some device firmware ends header lines
+    with a bare LF, so both line endings are accepted.
+    """
     if not payload.startswith(HTTP_METHODS):
         return None
-    for line in payload.split(b"\r\n")[1:20]:
+    for line in payload.split(b"\n")[1:20]:
+        line = line.rstrip(b"\r")
+        if not line:
+            break
         if line.lower().startswith(b"host:"):
-            return line[5:].strip().decode("ascii", "replace")
+            return host_name(line[5:].strip().decode("ascii", "replace")) or ""
     return ""
+
+
+def host_name(value: str | None) -> str | None:
+    """Lowercase DNS name from a Host header or SNI value, without port or trailing dot.
+
+    None for an empty value or an IP literal such as 192.0.2.7:8080 or
+    [2001:db8::1]:80, which names no domain.
+    """
+    host = (value or "").strip().lower()
+    if host.startswith("["):
+        return None  # bracketed IPv6 literal, with or without a port
+    if host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    host = host.rstrip(".")
+    if not host:
+        return None
+    try:
+        ipaddress.ip_address(host)
+        return None
+    except ValueError:
+        return host
 
 
 def build_bpf(target_ip: str | None, device_mac: str | None = None, ipv6: bool = True) -> str | None:

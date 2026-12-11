@@ -7,6 +7,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- Host headers in plaintext HTTP are read more carefully. An IPv6 literal such as `[2001:db8::1]:8080` became the bogus domain "[2001", and an IP-only Host was listed as a domain; neither is listed now. A trailing dot and the port are dropped, so `api.example.com.` and `api.example.com:8080` show as `api.example.com`. Requests from firmware that ends header lines with a bare LF now yield their Host too, and a "Host:" line in the request body is no longer read as a header. TLS SNI names get the same cleanup.
 - Any IPv4 address ending in .255 was treated as a subnet broadcast, so traffic to a cloud server on such an address (cloud providers hand them out from larger blocks) was filed under LAN broadcasts and left out of the internet destinations and the grade. The .255 rule now applies only inside the home LAN ranges 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16; 255.255.255.255, 0.0.0.0 and multicast are still broadcasts everywhere.
 
 ## [0.1.41] - 2026-12-10

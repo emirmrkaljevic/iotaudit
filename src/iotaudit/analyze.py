@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .capture import Collector, lan_scan_for
+from .capture import Collector, host_name, lan_scan_for
 from .enrich import (
     PORT_LABELS,
     Geo,
@@ -47,10 +47,9 @@ def _apply_flow(d: Destination, f) -> None:
     d.packets += f.packets
     d.packets_in += getattr(f, "packets_in", 0) or 0
     d.lan = d.lan or f.lan
-    if f.sni:
-        d.domains.add(f.sni.lower())
-    if f.http_host:
-        d.domains.add(f.http_host.split(":")[0].lower())
+    for name in (host_name(f.sni), host_name(f.http_host)):
+        if name:
+            d.domains.add(name)
     for k, v in (f.series or {}).items():
         d.series[k] = d.series.get(k, 0) + v
     if f.dport in PORT_LABELS:
