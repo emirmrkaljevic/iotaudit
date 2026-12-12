@@ -289,6 +289,16 @@ PUBLIC_DNS = {
     # AdGuard DNS
     "94.140.14.14", "94.140.15.15",
     "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff",
+    # Resolvers that devices built for the Chinese market often hardcode:
+    # 114DNS, AliDNS, DNSPod (Tencent) and Baidu
+    "114.114.114.114", "114.114.115.115",
+    "223.5.5.5", "223.6.6.6", "2400:3200::1", "2400:3200:baba::1",
+    "119.29.29.29", "2402:4e00::",
+    "180.76.76.76", "2400:da00::6666",
+    # Level 3 (Lumen), a long-standing default in embedded firmware
+    "4.2.2.1", "4.2.2.2", "4.2.2.3", "4.2.2.4", "4.2.2.5", "4.2.2.6",
+    # Yandex DNS
+    "77.88.8.8", "77.88.8.1",
 }
 
 # Hostnames used for DNS-over-HTTPS (and often DNS-over-TLS). Match exact or
@@ -353,6 +363,14 @@ PUBLIC_DNS_ORGS = {
     "AdGuard DNS": (
         "94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff",
     ),
+    "114DNS": ("114.114.114.114", "114.114.115.115"),
+    "AliDNS": ("223.5.5.5", "223.6.6.6", "2400:3200::1", "2400:3200:baba::1"),
+    "DNSPod (Tencent)": ("119.29.29.29", "2402:4e00::"),
+    "Baidu DNS": ("180.76.76.76", "2400:da00::6666"),
+    "Level 3 (Lumen) DNS": (
+        "4.2.2.1", "4.2.2.2", "4.2.2.3", "4.2.2.4", "4.2.2.5", "4.2.2.6",
+    ),
+    "Yandex DNS": ("77.88.8.8", "77.88.8.1"),
 }
 
 

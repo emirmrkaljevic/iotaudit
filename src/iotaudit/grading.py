@@ -16,6 +16,7 @@ from .enrich import (
     dest_uses_dot,
     is_cgnat,
     is_special_use,
+    public_dns_org,
 )
 from .hints import affects_grade
 from .traffic import PATTERN_DISPLAY
@@ -91,6 +92,12 @@ def destination_country_summary(destinations) -> tuple[list[dict], int]:
     for row in rows:
         row["orgs"] = sorted(row["orgs"])
     return rows, unresolved
+
+
+def _resolver_label(ip: str) -> str:
+    """Resolver IP with its operator, for example "223.5.5.5 (AliDNS)"."""
+    org = public_dns_org(ip)
+    return f"{ip} ({org})" if org else ip
 
 
 def _tc_detail(dest) -> str | None:
@@ -339,8 +346,9 @@ def findings_for(device) -> list[dict]:
             f.append({
                 "severity": "medium",
                 "title": "Hardcoded public DNS (bypasses router)",
-                "detail": f"Device sent DNS to {d.ip}, bypassing your router's DNS. "
-                          "Queries may leave your network even if you run Pi-hole.",
+                "detail": f"Device sent DNS to {_resolver_label(d.ip)}, bypassing your "
+                          "router's DNS. Queries may leave your network even if you run "
+                          "Pi-hole.",
                 "category": "dns", "confidence": "certain",
             })
         if dest_uses_dot(d):
@@ -379,7 +387,7 @@ def findings_for(device) -> list[dict]:
             f.append({
                 "severity": "medium",
                 "title": "Hardcoded public DNS (bypasses router)",
-                "detail": f"Device sent DNS to {d.ip}.",
+                "detail": f"Device sent DNS to {_resolver_label(d.ip)}.",
                 "category": "dns", "confidence": "certain",
             })
 
