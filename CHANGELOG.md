@@ -3,6 +3,13 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.44] - 2026-12-12
+
+### Added
+
+- Each device now gets a "DNS that skips your router" table in the HTML report, and a `dns_bypass` list in the JSON output, with every resolver it used directly: the address, the operator when known, the method seen (plain DNS, DNS-over-TLS, DNS-over-HTTPS or likely DNS-over-HTTPS) and the ports. This is the list a firewall rule has to cover, and the table notes that blocking port 53 does not stop DoT or DoH, and that blocking 443 to a resolver only stops DoH to that resolver.
+- Resolvers that a lot of smart devices hardcode are now recognised as public DNS: 114DNS, AliDNS, DNSPod (Tencent), Baidu DNS, Level 3 (4.2.2.1 to 4.2.2.6) and Yandex DNS. Plain DNS, DoT or DoH to them now gets the bypass finding, which before only covered the large Western resolvers. The finding names the operator next to the address.
+
 ## [0.1.43] - 2026-12-11
 
 ### Added
