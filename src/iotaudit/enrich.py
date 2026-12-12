@@ -438,6 +438,35 @@ def dest_is_dns_bypass(dest) -> bool:
     return dest_uses_classic_dns(dest) or dest_uses_dot(dest) or dest_uses_doh(dest)
 
 
+def dns_bypass_rows(dests) -> list[dict]:
+    """One row per destination that resolves DNS outside the router.
+
+    Each row has the resolver IP, its operator when known, the methods seen
+    (plain DNS, DNS-over-TLS, DNS-over-HTTPS), the ports and any DoH names, so
+    the report can list what a firewall rule would have to cover.
+    """
+    rows = []
+    for d in dests:
+        methods = []
+        if dest_uses_classic_dns(d):
+            methods.append("plain DNS")
+        if dest_uses_dot(d):
+            methods.append("DNS-over-TLS")
+        if dest_uses_doh(d):
+            methods.append("DNS-over-HTTPS" if dest_doh_certain(d) else "likely DNS-over-HTTPS")
+        if not methods:
+            continue
+        ports = sorted(p for p in (getattr(d, "ports", None) or ()) if p in _DNS_PORTS)
+        rows.append({
+            "ip": d.ip,
+            "operator": public_dns_org(d.ip),
+            "methods": methods,
+            "ports": ports,
+            "names": dest_doh_names(d),
+        })
+    return sorted(rows, key=lambda r: r["ip"])
+
+
 def dest_is_dns_only(dest) -> bool:
     """Traffic that is only DNS (plain, DoT, or DoH), not a cloud app."""
     ports = set(getattr(dest, "ports", None) or ())

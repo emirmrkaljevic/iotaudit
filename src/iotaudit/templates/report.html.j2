@@ -119,6 +119,13 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
   {% if d.findings %}<ul>{% for f in d.findings %}
     <li><span class="{{ f.severity }}">[{{ f.severity }}]</span> <b>{{ f.title }}</b>: {{ f.detail }}{% if f.confidence and f.confidence != "certain" %} <span class="tag">confidence: {{ f.confidence }}</span>{% endif %}</li>
   {% endfor %}</ul>{% else %}<p>No issues observed.</p>{% endif %}
+  {% if d.dns_bypass %}
+  <h3>DNS that skips your router</h3>
+  <p class="muted">These resolvers were used directly, so a Pi-hole or router DNS filter did not see these lookups. To stop it, block the addresses below in your router firewall on the ports shown. Blocking port 53 alone does not stop DNS-over-TLS (853) or DNS-over-HTTPS (443), and blocking 443 to a resolver address only stops DNS-over-HTTPS to that resolver. A device that runs DNS-over-HTTPS against its own vendor domain looks like normal HTTPS and is not listed here.</p>
+  <table><thead><tr><th>Resolver</th><th>Operator</th><th>Method</th><th>Ports</th><th>Name</th></tr></thead><tbody>
+  {% for r in d.dns_bypass %}<tr><td>{{ r.ip }}</td><td>{{ r.operator or "" }}</td><td>{{ r.methods|join(", ") }}</td><td>{{ r.ports|join(", ") }}</td><td>{{ r.names|join(", ") }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
   {% if d.known_issue_hints %}
   <h3>Known issue hints</h3>
   <p class="muted">Offline catalog matches from banners already observed. Each line is a possibility, not a confirmed firmware flaw. A hint changes the grade only when the version match is exact and the severity is critical (25 points, the same as one high finding).</p>

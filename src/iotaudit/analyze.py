@@ -7,6 +7,7 @@ from .enrich import (
     PORT_LABELS,
     Geo,
     asn_org,
+    dns_bypass_rows,
     is_cgnat,
     is_special_use,
     is_tracker,
@@ -386,6 +387,7 @@ def to_dict(dev: Device) -> dict:
     if looks_like:
         d["looks_like"] = looks_like
     countries, unresolved = destination_country_summary(list(dev.destinations.values()))
+    d["dns_bypass"] = dns_bypass_rows(list(dev.destinations.values()))
     d["destination_countries"] = countries
     d["destinations_without_country"] = unresolved
     d["traffic_patterns"] = traffic_pattern_summary(

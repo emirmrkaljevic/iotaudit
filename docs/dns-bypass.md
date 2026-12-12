@@ -13,3 +13,15 @@ Since 0.1.19, iotaudit flags devices that send DNS around your router, not only 
 These show up as findings and in the one-line verdict, next to the grade. The check is local: it looks at the capture, not at a cloud service.
 
 This is a common surprise if you run a local DNS filter. The verdict treats hardcoded public DNS, DoT, and DoH as observed facts.
+
+## Which resolvers are known
+
+The list covers Google Public DNS, Cloudflare, Quad9, Cisco OpenDNS, AdGuard DNS, NextDNS and other common DoH names, and since 0.1.44 also the resolvers that a lot of cheap smart devices hardcode: 114DNS, AliDNS, DNSPod, Baidu DNS, Level 3 (4.2.2.1 to 4.2.2.6) and Yandex DNS. The finding names the operator next to the address.
+
+## Blocking it
+
+Since 0.1.44 each device in the HTML report has a "DNS that skips your router" table (and a `dns_bypass` list in the JSON output) with the resolver address, its operator, the method seen and the ports. That is the list a firewall rule has to cover. Keep in mind:
+
+- Redirecting or blocking port 53 does nothing against DNS-over-TLS (853) or DNS-over-HTTPS (443).
+- Blocking 443 to a resolver address only stops DNS-over-HTTPS to that one resolver.
+- A device that runs DNS-over-HTTPS against its own vendor domain looks like normal HTTPS and is not caught by this check.
