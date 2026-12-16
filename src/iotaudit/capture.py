@@ -8,6 +8,7 @@ from collections.abc import Iterable
 
 from .hints import banner_from_payload
 from .models import Flow
+from .quic import InitialReader
 
 TLS_VERSIONS = {0x0300: "SSL3.0", 0x0301: "TLS1.0", 0x0302: "TLS1.1", 0x0303: "TLS1.2", 0x0304: "TLS1.3"}
 HTTP_METHODS = (b"GET ", b"POST ", b"PUT ", b"HEAD ", b"DELETE ", b"PATCH ", b"OPTIONS ")
@@ -182,6 +183,7 @@ class Collector:
         self.tcp_syns: dict[str, dict[str, set[int]]] = {}  # device ip -> {lan ip: ports}
         # ClientHellos split across TCP segments: (src, sport, dst, dport) -> [next seq, bytes, needed]
         self._tls_pending: dict[tuple, list] = {}
+        self._quic = InitialReader()
 
     def _wanted(self, ip: str) -> bool:
         return (ip in self.device_ips) if self.device_ips else is_private(ip)
@@ -235,6 +237,8 @@ class Collector:
             if proto == "tcp" and payload:
                 hello = self._join_client_hello(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                 int(l4.seq), payload)
+            elif payload and payload[0] & 0x80 and not is_private(ip.dst):
+                hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
                           tls_probe=True, hello=hello)
         # Inbound to focused device (bytes_in)
@@ -420,7 +424,7 @@ class Collector:
                 f.plaintext_http, f.http_host = True, host or f.http_host
                 if host:
                     f.names.add(host)
-            if proto == "udp" and port == 443:
+            if proto == "udp" and (port == 443 or hello):
                 f.tls = True
                 f.tls_version = f.tls_version or "QUIC"
 
