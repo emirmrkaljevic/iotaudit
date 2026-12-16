@@ -153,6 +153,12 @@ TLS_PENDING_MAX = 256
 HTTP_HEAD_MAX = 16384
 HTTP_PENDING_MAX = 256
 
+# DNS over TCP prefixes each message with its 2-byte length. A resolver falls
+# back to TCP when a UDP answer is truncated (large DNSSEC answers, many
+# records), and one TCP segment can carry more than one message.
+DNS_TCP_PENDING_MAX = 256
+DNS_TCP_MESSAGES_MAX = 64
+
 
 def _http_headers_done(data: bytes) -> bool:
     """True once the header block of an HTTP request has its blank line."""
@@ -200,6 +206,8 @@ class Collector:
         self._tls_pending: dict[tuple, list] = {}
         # HTTP requests split across TCP segments: (src, sport, dst, dport) -> [next seq, bytes]
         self._http_pending: dict[tuple, list] = {}
+        # DNS over TCP streams: (src, sport, dst, dport) -> [next seq, bytes, skip]
+        self._dns_tcp: dict[tuple, list] = {}
         self._quic = InitialReader()
 
     def _wanted(self, ip: str) -> bool:
@@ -232,7 +240,9 @@ class Collector:
             # (dst is often the gateway/our NIC and would mis-label the device).
             self.macs.setdefault(ip.src, pkt[Ether].src.lower())
             self._apply_mac_hostname(ip.src, pkt[Ether].src)
-        if DNS in pkt:
+        if TCP in pkt and 53 in (int(pkt[TCP].sport), int(pkt[TCP].dport)):
+            self._dns_over_tcp(pkt, ip)
+        elif DNS in pkt:
             self._dns(pkt[DNS], ip)
             if self._is_mdns(pkt):
                 self._learn_mdns_names(pkt[DNS], pkt)
@@ -506,6 +516,72 @@ class Collector:
                     names = _cname_chain(_dns_name(rr.rrname), alias_of)
                     self.dns.setdefault(str(rr.rdata), set()).update(n for n in names if n)
 
+
+    def _dns_over_tcp(self, pkt, ip) -> None:
+        """Read DNS messages carried over TCP, joining them across segments.
+
+        Scapy only dissects a TCP DNS message that starts at the beginning of a
+        segment and is complete in it, so a message split over segments, or the
+        second message in a segment, was lost. Each connection direction is
+        tracked as a byte stream; only in-order data is joined, and after a gap
+        the rest of that stream is skipped because message boundaries are lost.
+        """
+        from scapy.layers.dns import DNS
+        from scapy.layers.inet import TCP
+
+        tcp = pkt[TCP]
+        sport, dport = int(tcp.sport), int(tcp.dport)
+        if 53 not in (sport, dport):
+            return
+        key = (ip.src, sport, ip.dst, dport)
+        payload = bytes(tcp.payload) if tcp.payload else b""
+        closing = bool(int(tcp.flags) & 0x05)  # FIN or RST
+        state = self._dns_tcp.get(key)
+        if not payload:
+            if closing and state is not None:
+                del self._dns_tcp[key]
+            return
+        seq = int(tcp.seq)
+        if state is None:
+            # [next seq, buffered bytes, broken]
+            state = [seq, b"", False]
+            if len(self._dns_tcp) >= DNS_TCP_PENDING_MAX:
+                self._dns_tcp.pop(next(iter(self._dns_tcp)))
+            self._dns_tcp[key] = state
+        next_seq, data, broken = state
+        if broken:
+            return
+        ahead = (seq - next_seq) & 0xFFFFFFFF
+        if ahead == 0:
+            fresh = payload
+        elif ahead >= 0x80000000:  # starts before next_seq: a resend
+            overlap = (-ahead) & 0xFFFFFFFF
+            if overlap >= len(payload):
+                return
+            fresh = payload[overlap:]
+        else:  # a gap: a segment is missing, message boundaries are unknown
+            state[1], state[2] = b"", True
+            return
+        state[0] = (next_seq + len(fresh)) & 0xFFFFFFFF
+        data += fresh
+        parsed = 0
+        while len(data) >= 2 and parsed < DNS_TCP_MESSAGES_MAX:
+            size = int.from_bytes(data[:2], "big")
+            if len(data) < 2 + size:
+                break
+            msg, data = data[2:2 + size], data[2 + size:]
+            parsed += 1
+            if size < 12:  # shorter than a DNS header
+                continue
+            try:
+                dns = DNS(msg)
+            except Exception:  # noqa: BLE001  malformed message
+                continue
+            if dns.qd or dns.an:
+                self._dns(dns, ip)
+        state[1] = data
+        if closing:
+            del self._dns_tcp[key]
 
     def _learn_arp(self, pkt) -> None:
         """Record ARP who-has requests sent by a device on the LAN."""
