@@ -1,0 +1,17 @@
+id: withings
+name: Withings scale, sleep analyzer or health device
+match:
+  mac_vendors: ["Withings"]
+  domains: ["withings.net"]
+expected_domains: ["withings.net", "withings.com", "ntp.org"]
+expected_ports: [443, 80, 123]
+notes: >
+  Based on Withings support advice and published captures: Wi-Fi scales
+  and the sleep analyzer upload to hosts under withings.net, such as
+  scalews.withings.net, ws.withings.net and wbs05-ws.withings.net, and the
+  Withings API runs on wbsapi.withings.net. Current devices use HTTPS
+  (443) and need NTP (123) to set their clock. Older scales were shown to
+  post measurements, battery level and the scale MAC to scalews.withings.net
+  over plain HTTP on port 80, which iotaudit reports as unencrypted. The
+  profile attaches on a withings.net host or a Withings MAC vendor, so a
+  visit to the withings.com website does not pick it up.
