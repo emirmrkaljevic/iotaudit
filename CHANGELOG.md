@@ -3,6 +3,19 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.45] - 2026-12-16
+
+### Added
+
+- QUIC connections now show their server name. The ClientHello in a client's QUIC Initial packets is encrypted with keys anyone can derive from the packet, so iotaudit decrypts it (QUIC v1 and v2) and reads the SNI and TLS version as it does for TCP. Before, QUIC traffic on UDP 443 showed only an IP unless the DNS lookup was in the capture. This adds `cryptography` as a dependency.
+- Each TLS destination lists the highest TLS version the device offered (`tls_versions` in the JSON, next to TLS in the HTML report). A connection that offers at most SSL 3.0, TLS 1.0 or TLS 1.1 gets a medium "Outdated TLS version offered" finding. The version was parsed before but never reported.
+- Device profile for Withings scales and sleep analyzers (hosts under withings.net over HTTPS, HTTP and NTP), from Withings support advice and published captures. It attaches on a withings.net host or a Withings MAC vendor, not on a visit to the withings.com website.
+
+### Fixed
+
+- A TLS ClientHello split over two TCP segments lost its server name when the SNI sat in the second segment, which is common with post-quantum key shares. Segments of the same connection are now joined first, and the same is done for a QUIC ClientHello spread over several Initial packets. A name cut off at a segment edge is no longer stored in shortened form.
+- A destination reached over several connections with different server names on the same port only kept the last name. All names seen are now listed.
+
 ## [0.1.44] - 2026-12-12
 
 ### Added
