@@ -49,7 +49,7 @@ def _apply_flow(d: Destination, f) -> None:
     d.packets += f.packets
     d.packets_in += getattr(f, "packets_in", 0) or 0
     d.lan = d.lan or f.lan
-    for name in (host_name(f.sni), host_name(f.http_host)):
+    for name in map(host_name, (f.sni, f.http_host, *getattr(f, "names", ()))):
         if name:
             d.domains.add(name)
     for k, v in (f.series or {}).items():

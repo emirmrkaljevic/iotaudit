@@ -60,7 +60,10 @@ def parse_client_hello(payload: bytes) -> tuple[str | None, str | None]:
             body = payload[i + 4:i + 4 + elen]
             if etype == 0 and len(body) > 5:
                 nlen = int.from_bytes(body[3:5], "big")
-                sni = body[5:5 + nlen].decode("ascii", "replace")
+                # A hello cut off mid-name (the rest is in the next TCP segment)
+                # must not yield a shortened name such as "api.exa".
+                if 5 + nlen <= len(body):
+                    sni = body[5:5 + nlen].decode("ascii", "replace")
             elif etype == 43 and len(body) > 1:  # supported_versions
                 vers = [int.from_bytes(body[1 + k:3 + k], "big") for k in range(0, body[0], 2)]
                 if 0x0304 in vers:
@@ -132,6 +135,21 @@ def build_bpf(target_ip: str | None, device_mac: str | None = None, ipv6: bool =
     return " or ".join(f"({p})" for p in parts)
 
 
+# A ClientHello with a post-quantum key share (X25519MLKEM768, about 1.2 KB)
+# no longer fits in one TCP segment, and the server name can land in the
+# second one. Segments are joined up to this size, for a bounded number of
+# connections at a time.
+TLS_HELLO_MAX = 16384
+TLS_PENDING_MAX = 256
+
+
+def client_hello_length(payload: bytes) -> int | None:
+    """Full length of the TLS record a payload starts, if it starts a ClientHello."""
+    if len(payload) < 6 or payload[0] != 0x16 or payload[1] != 0x03 or payload[5] != 0x01:
+        return None
+    return 5 + int.from_bytes(payload[3:5], "big")
+
+
 class Collector:
     """Aggregates packets into flows and DNS answers."""
 
@@ -162,6 +180,8 @@ class Collector:
         # Observed LAN reconnaissance: ARP who-has targets and TCP SYN probes.
         self.arp_whohas: dict[str, set[str]] = {}  # device ip -> target IPs
         self.tcp_syns: dict[str, dict[str, set[int]]] = {}  # device ip -> {lan ip: ports}
+        # ClientHellos split across TCP segments: (src, sport, dst, dport) -> [next seq, bytes, needed]
+        self._tls_pending: dict[tuple, list] = {}
 
     def _wanted(self, ip: str) -> bool:
         return (ip in self.device_ips) if self.device_ips else is_private(ip)
@@ -211,8 +231,12 @@ class Collector:
             if proto == "tcp":
                 self._learn_tcp_syn(ip.src, ip.dst, int(l4.dport), pkt[TCP])
             self._note_banner(ip.src, int(l4.sport), int(l4.dport), proto, payload)
+            hello = None
+            if proto == "tcp" and payload:
+                hello = self._join_client_hello(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                int(l4.seq), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
-                          tls_probe=True)
+                          tls_probe=True, hello=hello)
         # Inbound to focused device (bytes_in)
         elif self._wanted(ip.dst):
             self._account(ip.dst, ip.src, l4.sport if hasattr(l4, "sport") else l4.dport,
@@ -323,8 +347,38 @@ class Collector:
         if note not in bucket and len(bucket) < 8:
             bucket.append(note)
 
+    def _join_client_hello(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                           payload: bytes) -> bytes | None:
+        """Return a ClientHello once all its TCP segments are in, else None.
+
+        Only in-order segments are joined; a retransmission or a gap drops the
+        attempt, and what the first segment showed is kept.
+        """
+        key = (src, sport, dst, dport)
+        pending = self._tls_pending.get(key)
+        if pending is None:
+            need = client_hello_length(payload)
+            if need is None or need <= len(payload) or need > TLS_HELLO_MAX:
+                return None
+            if len(self._tls_pending) >= TLS_PENDING_MAX:
+                self._tls_pending.pop(next(iter(self._tls_pending)))
+            self._tls_pending[key] = [(seq + len(payload)) & 0xFFFFFFFF, payload, need]
+            return None
+        next_seq, data, need = pending
+        ahead = (seq - next_seq) & 0xFFFFFFFF
+        if ahead:
+            if ahead < 0x80000000:  # a gap: a segment is missing from the capture
+                del self._tls_pending[key]
+            return None  # otherwise a resend of data already joined
+        data += payload
+        if len(data) < need:
+            pending[0], pending[1] = (seq + len(payload)) & 0xFFFFFFFF, data
+            return None
+        del self._tls_pending[key]
+        return data[:need]
+
     def _account(self, device_ip, peer_ip, port, proto, nbytes, bucket, payload, *,
-                 outbound: bool, tls_probe: bool) -> None:
+                 outbound: bool, tls_probe: bool, hello: bytes | None = None) -> None:
         from .models import Flow
 
         broadcast = is_broadcast_or_multicast(peer_ip)
@@ -351,12 +405,16 @@ class Collector:
         if payload and proto == "udp" and len(f.udp_header_samples) < 40:
             f.udp_header_samples.append(payload[:16])
         if payload and tls_probe and outbound and not lan:
-            ver, sni = parse_client_hello(payload)
+            ver, sni = parse_client_hello(hello or payload)
             if ver or sni:
                 f.tls, f.tls_version, f.sni = True, ver or f.tls_version, sni or f.sni
+                if sni:
+                    f.names.add(sni)
             host = parse_http_host(payload)
             if host is not None:
                 f.plaintext_http, f.http_host = True, host or f.http_host
+                if host:
+                    f.names.add(host)
             if proto == "udp" and port == 443:
                 f.tls = True
                 f.tls_version = f.tls_version or "QUIC"

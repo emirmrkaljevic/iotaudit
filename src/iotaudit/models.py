@@ -27,6 +27,7 @@ class Flow:
     sni: str | None = None
     plaintext_http: bool = False
     http_host: str | None = None
+    names: set = field(default_factory=set)  # every SNI and Host name seen, a flow can carry several
     lan: bool = False  # destination is private LAN
     series: dict = field(default_factory=dict)  # epoch_bucket -> bytes
     payload_samples: list = field(default_factory=list)  # up to a few chunks for entropy
