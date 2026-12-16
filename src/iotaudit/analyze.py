@@ -52,6 +52,7 @@ def _apply_flow(d: Destination, f) -> None:
     for name in map(host_name, (f.sni, f.http_host, *getattr(f, "names", ()))):
         if name:
             d.domains.add(name)
+    d.tls_versions |= getattr(f, "tls_offers", set())
     for k, v in (f.series or {}).items():
         d.series[k] = d.series.get(k, 0) + v
     if f.dport in PORT_LABELS:
@@ -337,6 +338,7 @@ def _dest_dict(d: Destination) -> dict:
         "tracker": d.tracker,
         "expected": d.expected,
         "protocols": sorted(d.protocols),
+        "tls_versions": sorted(d.tls_versions),
         "traffic_class": tc,
         "series": {str(k): v for k, v in sorted(d.series.items())},
         "bursts": d.bursts,

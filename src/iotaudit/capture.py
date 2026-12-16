@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from .hints import banner_from_payload
 from .models import Flow
 
-TLS_VERSIONS = {0x0301: "TLS1.0", 0x0302: "TLS1.1", 0x0303: "TLS1.2", 0x0304: "TLS1.3"}
+TLS_VERSIONS = {0x0300: "SSL3.0", 0x0301: "TLS1.0", 0x0302: "TLS1.1", 0x0303: "TLS1.2", 0x0304: "TLS1.3"}
 HTTP_METHODS = (b"GET ", b"POST ", b"PUT ", b"HEAD ", b"DELETE ", b"PATCH ", b"OPTIONS ")
 
 
@@ -408,6 +408,11 @@ class Collector:
             ver, sni = parse_client_hello(hello or payload)
             if ver or sni:
                 f.tls, f.tls_version, f.sni = True, ver or f.tls_version, sni or f.sni
+                # Only a whole hello says what the client offers at most; the first
+                # segment of a split one may lack the supported_versions list.
+                need = client_hello_length(payload)
+                if ver and (hello is not None or (need is not None and need <= len(payload))):
+                    f.tls_offers.add(ver)
                 if sni:
                     f.names.add(sni)
             host = parse_http_host(payload)

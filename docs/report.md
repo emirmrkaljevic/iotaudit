@@ -13,6 +13,10 @@ A report for a Tuya-associated pet feeder (anonymized). The one-line verdict sit
 
 Open [sample-report.html](examples/sample-report.html) in a browser for the full version.
 
+## TLS versions
+
+For each TLS destination the report shows the highest version the device offered in its ClientHello, for example "TLS (highest offered: 1.3)". The JSON has the same list as `tls_versions`. When a connection offers at most SSL 3.0, TLS 1.0 or TLS 1.1, the device gets an "Outdated TLS version offered" finding of medium severity. Those versions were retired in 2021 (RFC 8996), so this usually means old firmware or an old TLS library. Only a complete ClientHello counts, including one split over two TCP segments.
+
 ## Demo
 
 A short walk-through of a capture, the UPnP port-forward check and the opt-in default-password check (animated SVG, no audio, no tracking):

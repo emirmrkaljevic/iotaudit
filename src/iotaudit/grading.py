@@ -23,6 +23,7 @@ from .traffic import PATTERN_DISPLAY
 
 PENALTY = {"high": 25, "medium": 10, "low": 4, "info": 0}
 # Telnet is especially bad (already high, 25); keep an explicit weight note in the finding.
+OUTDATED_TLS = {"SSL3.0": "SSL 3.0", "TLS1.0": "TLS 1.0", "TLS1.1": "TLS 1.1"}
 GRADES = [(90, "A"), (75, "B"), (60, "C"), (45, "D"), (30, "E"), (0, "F")]
 
 CATEGORY_BY_TITLE = {
@@ -315,6 +316,19 @@ def findings_for(device) -> list[dict]:
                 "detail": f"Traffic to {label} (ports {sorted(d.ports)}) looks encrypted by entropy "
                           f"but is not TLS. {d.encryption_detail or ''}",
                 "confidence": "medium",
+            })
+        old_tls = sorted(v for v in d.tls_versions if v in OUTDATED_TLS)
+        if old_tls:
+            f.append({
+                "severity": "medium",
+                "title": "Outdated TLS version offered",
+                "detail": f"A TLS connection to {label} offered at most "
+                          f"{' or '.join(OUTDATED_TLS[v] for v in old_tls)}. These versions were "
+                          "retired in 2021 (RFC 8996) and lack protections that TLS 1.2 and 1.3 "
+                          "have, which usually points to old firmware or an old TLS library. "
+                          "Check for a firmware update.",
+                "category": "encryption", "confidence": "certain",
+                "evidence": {"offered": old_tls},
             })
         if d.tracker:
             f.append({
