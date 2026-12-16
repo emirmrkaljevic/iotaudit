@@ -216,6 +216,22 @@ def build_devices(
         if ip in devices:
             devices[ip].dns_queries |= qs
 
+    # A query sent from the device's IPv6 address belongs to the same device.
+    # Match it by the MAC the IPv6 and IPv4 packets came from.
+    from .enrich import normalize_mac
+
+    by_mac: dict[str, list[Device]] = {}
+    for dev in devices.values():
+        mac = normalize_mac(dev.mac or col.macs.get(dev.ip))
+        if mac:
+            by_mac.setdefault(mac, []).append(dev)
+    for ip6, qs in col.queries.items():
+        if ":" not in ip6:
+            continue
+        mac = normalize_mac(getattr(col, "v6_macs", {}).get(ip6))
+        for dev in by_mac.get(mac or "", []):
+            dev.dns_queries |= qs
+
     for item in known_devices or []:
         ip = str(item.get("ip") or "")
         if not ip:

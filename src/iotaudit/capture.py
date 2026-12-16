@@ -303,6 +303,12 @@ class Collector:
 
         if DNS in pkt and self._is_mdns(pkt):
             self._learn_mdns_names(pkt[DNS], pkt)
+        elif self._is_unicast_dns(pkt):
+            # DNS sent to a resolver over IPv6 names the same hosts as over IPv4.
+            if DNS in pkt:
+                self._dns(pkt[DNS], ip6)
+            elif TCP in pkt:
+                self._dns_over_tcp(pkt, ip6)
         src, dst = ip6.src, ip6.dst
         if Ether in pkt:
             self.v6_macs.setdefault(src, pkt[Ether].src.lower())
@@ -700,6 +706,14 @@ class Collector:
                 key = normalize_mac(sender_mac)
                 if key and (key not in self._mac_hostnames or _better_hostname(name, self._mac_hostnames[key])):
                     self._mac_hostnames[key] = name
+
+    @staticmethod
+    def _is_unicast_dns(pkt) -> bool:
+        """True for DNS on port 53 over UDP or TCP."""
+        from scapy.layers.inet import TCP, UDP
+
+        l4 = pkt[UDP] if UDP in pkt else pkt[TCP] if TCP in pkt else None
+        return l4 is not None and 53 in (int(l4.sport), int(l4.dport))
 
     @staticmethod
     def _is_mdns(pkt) -> bool:
