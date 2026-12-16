@@ -84,7 +84,12 @@ def parse_http_host(payload: bytes) -> str | None:
     """
     if not payload.startswith(HTTP_METHODS):
         return None
-    for line in payload.split(b"\n")[1:20]:
+    lines = payload.split(b"\n")
+    if not payload.endswith(b"\n"):
+        # The request was cut at a TCP segment edge or by the capture snap
+        # length, so the last line may hold only part of a header value.
+        lines = lines[:-1]
+    for line in lines[1:20]:
         line = line.rstrip(b"\r")
         if not line:
             break
@@ -143,6 +148,16 @@ def build_bpf(target_ip: str | None, device_mac: str | None = None, ipv6: bool =
 TLS_HELLO_MAX = 16384
 TLS_PENDING_MAX = 256
 
+# A plaintext HTTP request is usually small, but a segment boundary can fall
+# inside the Host line or before it. Header blocks are joined up to this size.
+HTTP_HEAD_MAX = 16384
+HTTP_PENDING_MAX = 256
+
+
+def _http_headers_done(data: bytes) -> bool:
+    """True once the header block of an HTTP request has its blank line."""
+    return b"\r\n\r\n" in data or b"\n\n" in data
+
 
 def client_hello_length(payload: bytes) -> int | None:
     """Full length of the TLS record a payload starts, if it starts a ClientHello."""
@@ -183,6 +198,8 @@ class Collector:
         self.tcp_syns: dict[str, dict[str, set[int]]] = {}  # device ip -> {lan ip: ports}
         # ClientHellos split across TCP segments: (src, sport, dst, dport) -> [next seq, bytes, needed]
         self._tls_pending: dict[tuple, list] = {}
+        # HTTP requests split across TCP segments: (src, sport, dst, dport) -> [next seq, bytes]
+        self._http_pending: dict[tuple, list] = {}
         self._quic = InitialReader()
 
     def _wanted(self, ip: str) -> bool:
@@ -234,13 +251,16 @@ class Collector:
                 self._learn_tcp_syn(ip.src, ip.dst, int(l4.dport), pkt[TCP])
             self._note_banner(ip.src, int(l4.sport), int(l4.dport), proto, payload)
             hello = None
+            request = None
             if proto == "tcp" and payload:
                 hello = self._join_client_hello(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                 int(l4.seq), payload)
+                request = self._join_http_request(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                  int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
-                          tls_probe=True, hello=hello)
+                          tls_probe=True, hello=hello, request=request)
         # Inbound to focused device (bytes_in)
         elif self._wanted(ip.dst):
             self._account(ip.dst, ip.src, l4.sport if hasattr(l4, "sport") else l4.dport,
@@ -381,8 +401,39 @@ class Collector:
         del self._tls_pending[key]
         return data[:need]
 
+    def _join_http_request(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                           payload: bytes) -> bytes | None:
+        """Return a plaintext HTTP request once its header block is complete, else None.
+
+        Only requests whose first segment does not already contain the end of
+        the headers are tracked. In-order segments are joined; a retransmission
+        is ignored and a gap drops the attempt.
+        """
+        key = (src, sport, dst, dport)
+        pending = self._http_pending.get(key)
+        if pending is None:
+            if not payload.startswith(HTTP_METHODS) or _http_headers_done(payload):
+                return None
+            if len(self._http_pending) >= HTTP_PENDING_MAX:
+                self._http_pending.pop(next(iter(self._http_pending)))
+            self._http_pending[key] = [(seq + len(payload)) & 0xFFFFFFFF, payload]
+            return None
+        next_seq, data = pending
+        ahead = (seq - next_seq) & 0xFFFFFFFF
+        if ahead:
+            if ahead < 0x80000000:  # a gap: a segment is missing from the capture
+                del self._http_pending[key]
+            return None  # otherwise a resend of data already joined
+        data += payload
+        if not _http_headers_done(data) and len(data) < HTTP_HEAD_MAX:
+            pending[0], pending[1] = (seq + len(payload)) & 0xFFFFFFFF, data
+            return None
+        del self._http_pending[key]
+        return data
+
     def _account(self, device_ip, peer_ip, port, proto, nbytes, bucket, payload, *,
-                 outbound: bool, tls_probe: bool, hello: bytes | None = None) -> None:
+                 outbound: bool, tls_probe: bool, hello: bytes | None = None,
+                 request: bytes | None = None) -> None:
         from .models import Flow
 
         broadcast = is_broadcast_or_multicast(peer_ip)
@@ -419,7 +470,7 @@ class Collector:
                     f.tls_offers.add(ver)
                 if sni:
                     f.names.add(sni)
-            host = parse_http_host(payload)
+            host = parse_http_host(request or payload)
             if host is not None:
                 f.plaintext_http, f.http_host = True, host or f.http_host
                 if host:
