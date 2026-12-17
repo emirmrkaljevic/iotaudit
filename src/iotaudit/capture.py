@@ -6,6 +6,7 @@ import ipaddress
 import re
 from collections.abc import Iterable
 
+from .defrag import Defragmenter
 from .hints import banner_from_payload
 from .models import Flow
 from .quic import InitialReader
@@ -231,6 +232,7 @@ class Collector:
         # DNS over TCP streams: (src, sport, dst, dport) -> [next seq, bytes, skip]
         self._dns_tcp: dict[tuple, list] = {}
         self._quic = InitialReader()
+        self._defrag = Defragmenter()
 
     def _wanted(self, ip: str) -> bool:
         return (ip in self.device_ips) if self.device_ips else is_private(ip)
@@ -246,6 +248,11 @@ class Collector:
         from .traffic import bucket_key
 
         self.packets_seen += 1
+        # Fragments are held until the datagram is whole; later fragments carry
+        # no TCP or UDP header and would otherwise be dropped.
+        pkt = self._defrag.feed(pkt)
+        if pkt is None:
+            return
         if IPv6 in pkt:
             self.packets_ipv6 += 1
             self._add_v6(pkt)
