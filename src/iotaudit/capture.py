@@ -526,8 +526,15 @@ class Collector:
 
     def _dns(self, dns, ip) -> None:
         if dns.qr == 0 and dns.qd:
-            name = dns.qd[0].qname.decode(errors="replace").rstrip(".")
-            self.queries.setdefault(ip.src, set()).add(name.lower())
+            # A question cut short (by the capture snap length, or junk sent to
+            # port 53) comes out of Scapy as Raw without a qname. It used to stop
+            # the whole audit with an AttributeError.
+            qname = getattr(dns.qd[0], "qname", None)
+            if qname is None:
+                return
+            name = _dns_name(qname)
+            if name:
+                self.queries.setdefault(ip.src, set()).add(name)
         elif dns.qr == 1 and dns.an:
             if isinstance(dns.an, list):  # Scapy 2.6+
                 records = list(dns.an)
