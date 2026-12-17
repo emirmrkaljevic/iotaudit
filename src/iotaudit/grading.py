@@ -13,6 +13,7 @@ from .enrich import (
     dest_is_dns_only,
     dest_uses_classic_dns,
     dest_uses_doh,
+    dest_uses_doq,
     dest_uses_dot,
     is_cgnat,
     is_special_use,
@@ -37,6 +38,7 @@ CATEGORY_BY_TITLE = {
     "Data sent": "destination",
     "Hardcoded": "dns",
     "DNS-over-TLS": "dns",
+    "DNS-over-QUIC": "dns",
     "DNS-over-HTTPS": "dns",
     "STUN": "traffic-class",
     "Cloud servers": "location",
@@ -382,6 +384,15 @@ def findings_for(device) -> list[dict]:
                           "router's DNS. Queries may leave your network even if you run Pi-hole.",
                 "category": "dns", "confidence": "certain",
             })
+        if dest_uses_doq(d):
+            label = (dest_doh_names(d) or [d.ip])[0]
+            f.append({
+                "severity": "medium",
+                "title": "DNS-over-QUIC (bypasses router)",
+                "detail": f"Device sent DNS-over-QUIC (UDP port 853) to {label}, bypassing your "
+                          "router's DNS. Queries may leave your network even if you run Pi-hole.",
+                "category": "dns", "confidence": "certain",
+            })
         if dest_uses_doh(d):
             names = dest_doh_names(d)
             if dest_doh_certain(d):
@@ -649,6 +660,8 @@ def summarize(device) -> str:
         dns_bits.append("DNS-over-HTTPS")
     if any(dest_uses_dot(d) for d in dests):
         dns_bits.append("DNS-over-TLS")
+    if any(dest_uses_doq(d) for d in dests):
+        dns_bits.append("DNS-over-QUIC")
     if dns_bits:
         bits.append("Uses " + " and ".join(dns_bits) + " (bypasses your router).")
     if any(3478 in d.ports for d in dests):
@@ -923,6 +936,8 @@ def safety_verdict(device) -> str:
         facts.append("uses DNS-over-HTTPS")
     if any(dest_uses_dot(d) for d in dests):
         facts.append("uses DNS-over-TLS")
+    if any(dest_uses_doq(d) for d in dests):
+        facts.append("uses DNS-over-QUIC")
 
     cloud = [d for d in dests if not _dns_only(d) and not _time_sync_only(d)]
     country_rows, _unresolved = destination_country_summary(dests)

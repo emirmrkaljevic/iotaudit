@@ -429,10 +429,29 @@ def dest_uses_classic_dns(dest) -> bool:
     return (not ports) or (53 in ports)
 
 
+def _port_853_transports(dest) -> set[str]:
+    transports = getattr(dest, "__dict__", {}).get("_transports") or set()
+    return {proto for port, proto in transports if port == 853}
+
+
 def dest_uses_dot(dest) -> bool:
-    """DNS-over-TLS: destination port 853, which is assigned to DoT."""
+    """DNS-over-TLS: TCP port 853, which is assigned to DoT.
+
+    UDP port 853 is DNS-over-QUIC (RFC 9250), so a destination seen only over
+    UDP is not called DNS-over-TLS. When the transport was not recorded, port
+    853 counts as DNS-over-TLS as before.
+    """
     ports = set(getattr(dest, "ports", None) or ())
-    return 853 in ports
+    if 853 not in ports:
+        return False
+    seen = _port_853_transports(dest)
+    return not seen or "tcp" in seen
+
+
+def dest_uses_doq(dest) -> bool:
+    """DNS-over-QUIC: UDP port 853 (RFC 9250)."""
+    ports = set(getattr(dest, "ports", None) or ())
+    return 853 in ports and "udp" in _port_853_transports(dest)
 
 
 def dest_uses_doh(dest) -> bool:
@@ -453,7 +472,7 @@ def dest_doh_certain(dest) -> bool:
 
 
 def dest_is_dns_bypass(dest) -> bool:
-    return dest_uses_classic_dns(dest) or dest_uses_dot(dest) or dest_uses_doh(dest)
+    return dest_uses_classic_dns(dest) or dest_uses_dot(dest) or dest_uses_doq(dest) or dest_uses_doh(dest)
 
 
 def dns_bypass_rows(dests) -> list[dict]:
@@ -470,6 +489,8 @@ def dns_bypass_rows(dests) -> list[dict]:
             methods.append("plain DNS")
         if dest_uses_dot(d):
             methods.append("DNS-over-TLS")
+        if dest_uses_doq(d):
+            methods.append("DNS-over-QUIC")
         if dest_uses_doh(d):
             methods.append("DNS-over-HTTPS" if dest_doh_certain(d) else "likely DNS-over-HTTPS")
         if not methods:
@@ -488,7 +509,7 @@ def dns_bypass_rows(dests) -> list[dict]:
 def dest_is_dns_only(dest) -> bool:
     """Traffic that is only DNS (plain, DoT, or DoH), not a cloud app."""
     ports = set(getattr(dest, "ports", None) or ())
-    if dest_uses_dot(dest) or dest_uses_doh(dest) or dest_uses_classic_dns(dest):
+    if dest_uses_dot(dest) or dest_uses_doq(dest) or dest_uses_doh(dest) or dest_uses_classic_dns(dest):
         return (not ports) or ports <= _DNS_PORTS
     return False
 
@@ -500,6 +521,8 @@ def tag_encrypted_dns(dest) -> None:
         return
     if dest_uses_dot(dest):
         protocols.add("DNS-over-TLS")
+    if dest_uses_doq(dest):
+        protocols.add("DNS-over-QUIC")
     if dest_doh_certain(dest) or dest_uses_doh(dest):
         # Hostname match is certain; 443 to a public resolver is still labelled so
         # the report can show the protocol next to the IP.

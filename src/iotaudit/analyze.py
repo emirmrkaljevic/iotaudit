@@ -60,8 +60,11 @@ def _apply_flow(d: Destination, f) -> None:
         d.ech_names |= {n for n in map(host_name, f.ech_names) if n}
     for k, v in (f.series or {}).items():
         d.series[k] = d.series.get(k, 0) + v
+    d.__dict__.setdefault("_transports", set()).add((f.dport, f.proto))
     if f.dport in PORT_LABELS:
-        d.protocols.add(PORT_LABELS[f.dport])
+        # Port 853 over UDP is DNS-over-QUIC, not DNS-over-TLS.
+        if not (f.dport == 853 and f.proto == "udp"):
+            d.protocols.add(PORT_LABELS[f.dport])
     if f.dport == 3478:
         d.protocols.add("STUN/TURN")
     samples = getattr(f, "udp_header_samples", None)
@@ -266,8 +269,11 @@ def build_devices(
         dest.vendor = mac_vendor(dest.mac)
         for d in list(dest.destinations.values()) + list(dest.lan_peers.values()):
             _enrich(d, geo, col.dns)
+            transports = d.__dict__.get("_transports", set())
             for port in d.ports:
                 if port in PORT_LABELS:
+                    if port == 853 and (port, "udp") in transports and (port, "tcp") not in transports:
+                        continue
                     d.protocols.add(PORT_LABELS[port])
 
         prof = match_profile(dest, profiles)
@@ -509,5 +515,6 @@ def _add_ipv6_destinations(col, devices: dict, by_mac: dict) -> None:
                 _apply_flow(d, f)
             else:
                 d.ports.add(port)
+                d.__dict__.setdefault("_transports", set()).add((port, f.proto))
                 d.bytes_in += f.bytes
                 d.packets_in += f.packets
