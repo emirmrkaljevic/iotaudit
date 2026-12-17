@@ -367,14 +367,59 @@ class Collector:
         nbytes = len(ip6)
         payload = bytes(l4.payload) if l4.payload else b""
         dport = int(getattr(l4, "dport", 0) or 0)
+        sport = int(getattr(l4, "sport", 0) or 0)
         key = (src, dst, dport, proto)
         f = self.ipv6_flows.get(key) or Flow(src, dst, dport, proto, lan=True)
         self.ipv6_flows[key] = f
         f.packets += 1
         f.bytes += nbytes
         f.series[b] = f.series.get(b, 0) + nbytes
+        # The source port tells which side opened the connection when the flow
+        # is turned into a destination of the device (see analyze).
+        f.__dict__.setdefault("sport", sport)
         if payload and len(f.payload_samples) < 4:
             f.payload_samples.append(payload[:512])
+        self._inspect_v6(f, src, sport, dst, dport, proto, int(l4.seq) if proto == "tcp" else 0,
+                         payload)
+
+    def _inspect_v6(self, f, src, sport, dst, dport, proto, seq, payload) -> None:
+        """Read the server name, Host header, ECH flag and TLS version of an IPv6 flow.
+
+        Only the side that sends the ClientHello or the HTTP request is the
+        client, so replies are not inspected. Split ClientHellos and requests
+        are joined across TCP segments as they are over IPv4.
+        """
+        if not payload:
+            return
+        hello = None
+        request = None
+        if proto == "tcp":
+            hello = self._join_client_hello(src, sport, dst, dport, seq, payload)
+            request = self._join_http_request(src, sport, dst, dport, seq, payload)
+        elif payload[0] & 0x80:
+            hello = self._quic.feed((src, sport, dst, dport), payload)
+        fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
+        if fields:
+            ver, sni = fields["version"], fields["sni"]
+            if fields["ech"]:
+                f.ech = True
+                if sni:
+                    f.ech_names.add(sni)
+            if ver or sni:
+                f.tls, f.tls_version, f.sni = True, ver or f.tls_version, sni or f.sni
+                need = client_hello_length(payload)
+                if ver and (hello is not None or (need is not None and need <= len(payload))):
+                    f.tls_offers.add(ver)
+                if sni:
+                    f.names.add(sni)
+        host = parse_http_host(request or payload) if proto == "tcp" else None
+        if host is not None:
+            f.plaintext_http, f.http_host = True, host or f.http_host
+            if host:
+                f.names.add(host)
+        if proto == "udp" and (dport == 443 or hello):
+            f.tls = True
+            f.tls_version = f.tls_version or "QUIC"
 
     def ipv6_summary(self, device_mac: str | None) -> dict:
         """Aggregate IPv6 flows, attributing to the focused device by MAC when known."""

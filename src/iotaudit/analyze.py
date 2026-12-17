@@ -255,6 +255,8 @@ def build_devices(
     for ip in set(getattr(col, "arp_whohas", {}) or {}) | set(getattr(col, "tcp_syns", {}) or {}):
         ensure(ip)
 
+    _add_ipv6_destinations(col, devices, by_mac)
+
     for dest in devices.values():
         if not dest.hostname:
             dest.hostname = col.hostname_for(dest.ip, dest.mac)
@@ -419,3 +421,93 @@ def to_dict(dev: Device) -> dict:
         list(dev.destinations.values()), list(dev.lan_peers.values())
     )
     return d
+
+
+def _ipv6_scope(ip: str) -> str | None:
+    """"wan" for an IPv6 address on the internet, "lan" for link-local or unique-local, else None."""
+    import ipaddress
+
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    if a.version != 6 or a.is_multicast or a.is_unspecified or a.is_loopback or a.is_reserved:
+        return None
+    if a.is_link_local or a.is_site_local or a in ipaddress.ip_network("fc00::/7"):
+        return "lan"
+    # Global unicast, including the documentation prefix 2001:db8::/32.
+    return "wan"
+
+
+def _same_ipv6_subnet(a: str, b: str) -> bool:
+    import ipaddress
+
+    try:
+        return ipaddress.ip_network(f"{a}/64", strict=False) == ipaddress.ip_network(f"{b}/64", strict=False)
+    except ValueError:
+        return False
+
+
+def _add_ipv6_destinations(col, devices: dict, by_mac: dict) -> None:
+    """List the IPv6 addresses a device talks to among its destinations and LAN peers.
+
+    IPv6 flows were only counted in the IPv6 summary, so a device that reached
+    its cloud over IPv6 showed fewer destinations than it really used, and the
+    server names in those connections were lost. A flow is given to the device
+    whose MAC address sent it (or, for replies, received it from a known peer).
+    Devices are graded by IPv4 address, so the IPv6 address is matched to the
+    device through the MAC both came from.
+    """
+    from .enrich import normalize_mac
+
+    flows = getattr(col, "ipv6_flows", None) or {}
+    if not flows or not by_mac:
+        return
+    v6_macs = getattr(col, "v6_macs", {}) or {}
+    owners: dict[str, str] = {}  # device IPv6 address -> MAC
+    for addr, mac in v6_macs.items():
+        m = normalize_mac(mac)
+        if m and m in by_mac:
+            owners[addr] = m
+
+    def owner_of(flow) -> tuple[str, bool] | None:
+        """(MAC of the device, outbound) for a flow, or None."""
+        if flow.src in owners:
+            return owners[flow.src], True
+        if flow.dst in owners:
+            return owners[flow.dst], False
+        return None
+
+    # A reply from an internet peer comes from the peer's MAC (the router), so
+    # learn nothing new from it; inbound bytes are matched by the device address.
+    for f in flows.values():
+        who = owner_of(f)
+        if who is None:
+            continue
+        mac, outbound = who
+        peer = f.dst if outbound else f.src
+        scope = _ipv6_scope(peer)
+        if scope is None:
+            continue
+        local = f.src if outbound else f.dst
+        if scope == "wan" and _same_ipv6_subnet(local, peer):
+            # A home IPv6 LAN is one /64, so the router or a neighbour reached on
+            # a global address from the same /64 is still on the LAN.
+            scope = "lan"
+        if outbound:
+            port = f.dport
+        else:
+            # The destination port of a reply is the device's own port; the
+            # peer's port is the source port of that reply.
+            port = f.__dict__.get("sport", f.dport)
+            if _ipv6_scope(f.src) is None:
+                continue
+        for dev in by_mac.get(mac, []):
+            bucket = dev.lan_peers if scope == "lan" else dev.destinations
+            d = bucket.setdefault(peer, Destination(ip=peer, lan=scope == "lan"))
+            if outbound:
+                _apply_flow(d, f)
+            else:
+                d.ports.add(port)
+                d.bytes_in += f.bytes
+                d.packets_in += f.packets
