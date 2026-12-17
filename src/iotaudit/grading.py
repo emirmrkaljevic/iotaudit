@@ -336,10 +336,18 @@ def findings_for(device) -> list[dict]:
                 "detail": f"Contacts {label}, listed as a tracker/analytics service.",
             })
         if d.expected is False:
-            f.append({
+            item = {
                 "severity": "low", "title": "Destination not in device profile",
                 "detail": f"{label} is not an expected destination for {device.profile}.",
-            })
+            }
+            if getattr(d, "ech", False):
+                # With Encrypted Client Hello the name seen may be a provider's
+                # public name, so the real destination may well be expected.
+                item["detail"] += (" The connection used the Encrypted Client Hello extension, so the "
+                                   "name seen may be the provider's public name rather than the real "
+                                   "destination.")
+                item["confidence"] = "low"
+            f.append(item)
         if 3478 in d.ports or "STUN/TURN" in d.protocols:
             f.append({
                 "severity": "info",

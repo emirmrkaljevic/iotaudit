@@ -149,7 +149,8 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
   {% else %}
   <table repeat="1"><thead><tr><th>Domain(s)</th><th>IP</th><th>Country</th><th>Organisation</th><th>Ports / proto</th><th>Bytes</th><th>Encryption</th><th>Class</th></tr></thead><tbody>
   {% for x in d.destinations %}<tr>
-    <td>{{ x.domains|join(", ") or "none" }}{% if x.tracker %} <span class="tag">tracker</span>{% endif %}</td>
+    <td>{{ x.domains|join(", ") or "none" }}{% if x.tracker %} <span class="tag">tracker</span>{% endif %}
+        {% if x.ech %}<br><span class="tag">ECH</span> <span class="muted">{{ x.ech.note }}</span>{% endif %}</td>
     <td>{{ x.ip }}</td><td>{{ x.country or "?" }}</td><td>{{ x.org or "?" }}</td>
     <td>{{ x.ports|join(", ") }}{% if x.protocols %} ({{ x.protocols|join(", ") }}){% endif %}</td>
     <td>{{ x.bytes_out }} out / {{ x.bytes_in or 0 }} in</td>

@@ -488,6 +488,52 @@ def tag_encrypted_dns(dest) -> None:
         protocols.add("DNS-over-HTTPS")
 
 
+# Public names that providers put in the outer ClientHello when Encrypted
+# Client Hello is in use. A hello with the ECH extension and one of these
+# names is a real ECH connection; the site behind it cannot be seen.
+# Cloudflare: https://developers.cloudflare.com/ssl/edge-certificates/ech/
+ECH_PUBLIC_NAMES = ("cloudflare-ech.com",)
+
+
+def is_ech_public_name(name: str | None) -> bool:
+    host = (name or "").lower().rstrip(".")
+    return any(host == n or host.endswith("." + n) for n in ECH_PUBLIC_NAMES)
+
+
+def ech_summary(dest) -> dict | None:
+    """What the report says about Encrypted Client Hello for one destination.
+
+    None when no ClientHello to it carried the ECH extension. ECH is not a
+    problem with the device; the point is that the name seen in the hello may
+    be the provider's public name rather than the real server. Clients also
+    send the extension as a placeholder (GREASE, RFC 9849 section 6.2) when a
+    site has no ECH key, so a name is only called a public name when it is a
+    known one.
+    """
+    if not getattr(dest, "ech", False):
+        return None
+    names = sorted(getattr(dest, "ech_names", set()) or set())
+    public = [n for n in names if is_ech_public_name(n)]
+    other = [n for n in names if n not in public]
+    if public:
+        note = (f"Encrypted Client Hello (ECH) in use: {', '.join(public)} is the provider's shared "
+                "public name, not the real destination. The real server name is encrypted.")
+        if other:
+            note += (f" The ECH extension was also sent with {', '.join(other)}, which may be the "
+                     "real name or another public name.")
+    else:
+        shown = f" ({', '.join(other)})" if other else ""
+        note = (f"Sent with the Encrypted Client Hello (ECH) extension. The name shown{shown} may be "
+                "only the provider's public name, with the real server name encrypted. Clients also "
+                "send this extension as a placeholder when a site has no ECH key, and then the name "
+                "shown is the real one.")
+    return {
+        "outer_names": names,
+        "public_names": public,
+        "note": note,
+    }
+
+
 def is_cgnat(ip: str) -> bool:
     """RFC 6598 shared address space 100.64.0.0/10 (carrier-grade NAT / P2P peers)."""
     try:

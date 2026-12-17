@@ -29,6 +29,8 @@ class Flow:
     http_host: str | None = None
     names: set = field(default_factory=set)  # every SNI and Host name seen, a flow can carry several
     tls_offers: set = field(default_factory=set)  # highest TLS version each ClientHello offered
+    ech: bool = False  # a ClientHello carried the Encrypted Client Hello extension
+    ech_names: set = field(default_factory=set)  # server names seen in those hellos (outer names)
     lan: bool = False  # destination is private LAN
     series: dict = field(default_factory=dict)  # epoch_bucket -> bytes
     payload_samples: list = field(default_factory=list)  # up to a few chunks for entropy
@@ -80,6 +82,8 @@ class Destination:
     bursts: list = field(default_factory=list)
     lan: bool = False
     tls_versions: set[str] = field(default_factory=set)  # highest version offered, per ClientHello
+    ech: bool = False  # a ClientHello to this address carried the ECH extension
+    ech_names: set[str] = field(default_factory=set)  # names seen in those hellos, possibly outer names
     first_seen: float | None = None
     last_seen: float | None = None
 

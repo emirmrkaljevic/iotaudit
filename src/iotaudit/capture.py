@@ -41,11 +41,30 @@ def is_private(ip: str) -> bool:
     return a.is_private or a.is_multicast or a.is_link_local or a.is_loopback
 
 
+# Encrypted Client Hello (RFC 9849). The outer ClientHello carries this
+# extension and a public name chosen by the provider, while the real server
+# name travels encrypted inside it.
+ECH_EXTENSION = 0xFE0D
+
+
 def parse_client_hello(payload: bytes) -> tuple[str | None, str | None]:
     """Return (tls_version, sni) if payload begins with a TLS ClientHello, else (None, None)."""
+    hello = client_hello_fields(payload)
+    if hello is None:
+        return None, None
+    return hello["version"], hello["sni"]
+
+
+def client_hello_fields(payload: bytes) -> dict | None:
+    """Version, server name and ECH flag of a TLS ClientHello, or None if it is not one.
+
+    "ech" is True when the hello carries an outer encrypted_client_hello
+    extension. The server name in such a hello may only be the provider's
+    public name (for example a CDN's shared front name).
+    """
     try:
         if len(payload) < 43 or payload[0] != 0x16 or payload[5] != 0x01:
-            return None, None
+            return None
         version = TLS_VERSIONS.get(int.from_bytes(payload[9:11], "big"))
         i = 43
         i += 1 + payload[i]  # session id
@@ -55,6 +74,7 @@ def parse_client_hello(payload: bytes) -> tuple[str | None, str | None]:
         ext_end = i + 2 + int.from_bytes(payload[i:i + 2], "big")
         i += 2
         sni = None
+        ech = False
         while i + 4 <= min(ext_end, len(payload)):
             etype = int.from_bytes(payload[i:i + 2], "big")
             elen = int.from_bytes(payload[i + 2:i + 4], "big")
@@ -69,10 +89,12 @@ def parse_client_hello(payload: bytes) -> tuple[str | None, str | None]:
                 vers = [int.from_bytes(body[1 + k:3 + k], "big") for k in range(0, body[0], 2)]
                 if 0x0304 in vers:
                     version = "TLS1.3"
+            elif etype == ECH_EXTENSION and body[:1] == b"\x00":  # ECHClientHelloType outer
+                ech = True
             i += 4 + elen
-        return version, sni
+        return {"version": version, "sni": sni, "ech": ech}
     except (IndexError, ValueError):
-        return None, None
+        return None
 
 
 def parse_http_host(payload: bytes) -> str | None:
@@ -476,7 +498,14 @@ class Collector:
         if payload and proto == "udp" and len(f.udp_header_samples) < 40:
             f.udp_header_samples.append(payload[:16])
         if payload and tls_probe and outbound and not lan:
-            ver, sni = parse_client_hello(hello or payload)
+            fields = client_hello_fields(hello or payload) or {"version": None, "sni": None, "ech": False}
+            ver, sni = fields["version"], fields["sni"]
+            if fields["ech"]:
+                # The name in this hello may be the provider's public name, not the
+                # server the device is really talking to.
+                f.ech = True
+                if sni:
+                    f.ech_names.add(sni)
             if ver or sni:
                 f.tls, f.tls_version, f.sni = True, ver or f.tls_version, sni or f.sni
                 # Only a whole hello says what the client offers at most; the first

@@ -8,7 +8,9 @@ from .enrich import (
     Geo,
     asn_org,
     dns_bypass_rows,
+    ech_summary,
     is_cgnat,
+    is_ech_public_name,
     is_special_use,
     is_tracker,
     mac_vendor,
@@ -53,6 +55,9 @@ def _apply_flow(d: Destination, f) -> None:
         if name:
             d.domains.add(name)
     d.tls_versions |= getattr(f, "tls_offers", set())
+    if getattr(f, "ech", False):
+        d.ech = True
+        d.ech_names |= {n for n in map(host_name, f.ech_names) if n}
     for k, v in (f.series or {}).items():
         d.series[k] = d.series.get(k, 0) + v
     if f.dport in PORT_LABELS:
@@ -281,7 +286,8 @@ def build_devices(
         if soft_hint and not dest.profile:
             dest.__dict__["_soft_hint"] = soft_hint
         for d in dest.destinations.values():
-            d.expected = is_expected(d.domains, prof)
+            # A known ECH public name says nothing about the real destination.
+            d.expected = is_expected({n for n in d.domains if not is_ech_public_name(n)}, prof)
         if scans and dest.ip in scans:
             dest.open_ports = scans[dest.ip]
         if peer_labels:
@@ -355,6 +361,7 @@ def _dest_dict(d: Destination) -> dict:
         "expected": d.expected,
         "protocols": sorted(d.protocols),
         "tls_versions": sorted(d.tls_versions),
+        "ech": ech_summary(d),
         "traffic_class": tc,
         "series": {str(k): v for k, v in sorted(d.series.items())},
         "bursts": d.bursts,

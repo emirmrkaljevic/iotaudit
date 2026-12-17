@@ -17,6 +17,17 @@ Open [sample-report.html](examples/sample-report.html) in a browser for the full
 
 For each TLS destination the report shows the highest version the device offered in its ClientHello, for example "TLS (highest offered: 1.3)". The JSON has the same list as `tls_versions`. When a connection offers at most SSL 3.0, TLS 1.0 or TLS 1.1, the device gets an "Outdated TLS version offered" finding of medium severity. Those versions were retired in 2021 (RFC 8996), so this usually means old firmware or an old TLS library. Only a complete ClientHello counts, including one split over two TCP segments.
 
+## Encrypted Client Hello (ECH)
+
+With ECH (RFC 9849) the real server name is encrypted inside the ClientHello, and the visible hello carries a public name chosen by the provider, such as `cloudflare-ech.com` for every ECH site on Cloudflare. iotaudit reads the ECH extension (type 0xfe0d) in TLS ClientHellos, including ones split over two TCP segments, and in QUIC Initial packets. A destination where it was seen gets an "ECH" tag under its names, and the JSON has an `ech` object with `outer_names`, `public_names` and the `note` shown in the report.
+
+This is not a finding against the device. ECH is good for privacy; it only means the name shown may be the provider's front name rather than the real destination:
+
+- When the name is a known public name (currently `cloudflare-ech.com`), the report says "Encrypted Client Hello (ECH) in use: cloudflare-ech.com is the provider's shared public name, not the real destination. The real server name is encrypted." That name is also left out when checking the destination against the device profile.
+- For any other name the report hedges, because clients also send the extension as a placeholder (GREASE) when a site has no ECH key, and then the visible name is the real one. A "Destination not in device profile" finding on such a destination says so and has low confidence.
+
+Names learned from the device's own DNS lookups for the same address are still listed next to the outer name, and those are usually the better guide to where the traffic goes.
+
 ## Demo
 
 A short walk-through of a capture, the UPnP port-forward check and the opt-in default-password check (animated SVG, no audio, no tracking):
