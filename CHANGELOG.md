@@ -3,6 +3,21 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.46] - 2026-12-17
+
+### Added
+
+- Encrypted Client Hello (ECH, RFC 9849) is detected in TLS ClientHellos, including ones split over two TCP segments, and in QUIC Initial packets. With ECH the visible server name is only the provider's public name, so the report no longer presents it as the real destination: the destination gets an "ECH" tag and a short note, and the JSON has an `ech` object (`outer_names`, `public_names`, `note`). A known public name (`cloudflare-ech.com`) is called the provider's shared public name and is left out of the device profile check. Other names are hedged, because clients also send the extension as a placeholder when a site has no ECH key. ECH is not counted against the device.
+- More DNS-over-HTTPS names: Cisco Umbrella, OpenDNS FamilyShield, CIRA Canadian Shield, Wikimedia DNS, Xfinity, Apple, TWNIC, 360 and Yandex, from the curl project's public DoH list.
+- DNS sent to the resolver over IPv6 (UDP and TCP port 53) is now read, so names are no longer missing when a capture has no IPv4 DNS.
+
+### Fixed
+
+- A known DoH name was enough to report DNS-over-HTTPS even when the device only used port 853 or 53. Android Private DNS (dns.google over DNS-over-TLS) was reported as both DoT and DoH, with two penalties. DoH now needs HTTPS on port 443.
+- A DNS question cut short by the capture snap length, or junk sent to port 53, raised an error that stopped the whole audit. It is now skipped.
+- DNS messages over TCP that were split across segments, or that followed another message in the same segment, were lost. TCP DNS is now joined as a stream.
+- An HTTP request split before or inside the Host line lost the name or stored a shortened one. Header blocks are now joined across segments.
+
 ## [0.1.45] - 2026-12-16
 
 ### Added
