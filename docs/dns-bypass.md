@@ -8,7 +8,7 @@ For a short start, see the [README](https://github.com/emirmrkaljevic/iotaudit#r
 Since 0.1.19, iotaudit flags devices that send DNS around your router, not only classic hardcoded public DNS (for example 8.8.8.8 or 1.1.1.1, including IPv6). It also reports:
 
 - DNS-over-TLS, when the device talks on port 853
-- DNS-over-HTTPS, when it uses a known DoH hostname, or HTTPS to a known public resolver
+- DNS-over-HTTPS, when it sends HTTPS (port 443) to a known DoH hostname or to a known public resolver address. A DoH name on its own is not enough: the same names also serve DNS-over-TLS on 853 (Android Private DNS looks up dns.google and then uses 853), so since 0.1.46 that case is reported as DNS-over-TLS only.
 
 These show up as findings and in the one-line verdict, next to the grade. The check is local: it looks at the capture, not at a cloud service.
 
@@ -16,7 +16,7 @@ This is a common surprise if you run a local DNS filter. The verdict treats hard
 
 ## Which resolvers are known
 
-The list covers Google Public DNS, Cloudflare, Quad9, Cisco OpenDNS, AdGuard DNS, NextDNS and other common DoH names, and since 0.1.44 also the resolvers that a lot of cheap smart devices hardcode: 114DNS, AliDNS, DNSPod, Baidu DNS, Level 3 (4.2.2.1 to 4.2.2.6) and Yandex DNS. The finding names the operator next to the address.
+The list covers Google Public DNS, Cloudflare, Quad9, Cisco OpenDNS, AdGuard DNS, NextDNS and other common DoH names, and since 0.1.44 also the resolvers that a lot of cheap smart devices hardcode: 114DNS, AliDNS, DNSPod, Baidu DNS, Level 3 (4.2.2.1 to 4.2.2.6) and Yandex DNS. Since 0.1.46 the DoH names also include Cisco Umbrella and OpenDNS FamilyShield, CIRA Canadian Shield, Wikimedia DNS, Comcast Xfinity, Apple, TWNIC, 360 and Yandex, taken from the curl project's public DoH list. The finding names the operator next to the address.
 
 ## Blocking it
 

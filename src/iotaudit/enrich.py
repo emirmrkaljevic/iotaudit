@@ -323,6 +323,19 @@ DOH_HOST_SUFFIXES = (
     "dns.alidns.com",
     "doh.pub",
     "dns.controld.com",
+    # Further operators from the curl project's public DoH list
+    # (https://github.com/curl/curl/wiki/DNS-over-HTTPS) and their own docs.
+    "doh.familyshield.opendns.com",
+    "doh.umbrella.com",
+    "private.canadianshield.cira.ca",
+    "protected.canadianshield.cira.ca",
+    "family.canadianshield.cira.ca",
+    "wikimedia-dns.org",
+    "doh.xfinity.com",
+    "doh.dns.apple.com",
+    "dns.twnic.tw",
+    "doh.360.cn",
+    "dot.dns.yandex.net",
 )
 
 _DNS_PORTS = {53, 443, 853}
@@ -423,15 +436,20 @@ def dest_uses_dot(dest) -> bool:
 
 
 def dest_uses_doh(dest) -> bool:
-    """DNS-over-HTTPS: a known DoH hostname, or HTTPS to a known public resolver IP."""
-    if dest_doh_names(dest):
-        return True
+    """DNS-over-HTTPS: HTTPS (port 443) to a known DoH hostname or a known public resolver IP.
+
+    A DoH name alone is not enough. The same names serve DNS-over-TLS on 853
+    (Android Private DNS looks up dns.google, then uses 853) and plain DNS on
+    53, and the name reaches the destination from the device's DNS lookup.
+    """
     ports = set(getattr(dest, "ports", None) or ())
-    return 443 in ports and is_public_dns(getattr(dest, "ip", None))
+    if 443 not in ports:
+        return False
+    return bool(dest_doh_names(dest)) or is_public_dns(getattr(dest, "ip", None))
 
 
 def dest_doh_certain(dest) -> bool:
-    return bool(dest_doh_names(dest))
+    return dest_uses_doh(dest) and bool(dest_doh_names(dest))
 
 
 def dest_is_dns_bypass(dest) -> bool:
