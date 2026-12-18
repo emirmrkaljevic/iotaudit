@@ -234,6 +234,40 @@ def parse_mqtt_connect_creds(payload: bytes) -> str | None:
     return None
 
 
+def mqtt_connect_header_end(payload: bytes) -> int | None:
+    """Offset just past the Connect Flags byte of an MQTT CONNECT, or None.
+
+    None means the bytes so far cannot be an MQTT CONNECT. A value larger than
+    len(payload) means the header is cut off and continues in the next segment.
+    """
+    if not payload or payload[0] != 0x10:
+        return None
+    pos = 1
+    for _ in range(4):
+        if pos >= len(payload):
+            return len(payload) + 1
+        b = payload[pos]
+        pos += 1
+        if not (b & 0x80):
+            break
+    else:
+        return None
+    if pos + 2 > len(payload):
+        return len(payload) + 1
+    plen = int.from_bytes(payload[pos:pos + 2], "big")
+    if plen not in (4, 6):  # "MQTT" or "MQIsdp"
+        return None
+    name_end = pos + 2 + plen
+    if name_end > len(payload):
+        known = payload[pos + 2:]
+        if not (b"MQTT".startswith(known) or b"MQIsdp".startswith(known)):
+            return None
+        return name_end + 2
+    if payload[pos + 2:name_end] not in (b"MQTT", b"MQIsdp"):
+        return None
+    return name_end + 2
+
+
 def host_name(value: str | None) -> str | None:
     """Lowercase DNS name from a Host header or SNI value, without port or trailing dot.
 
@@ -295,6 +329,11 @@ HTTP_PENDING_MAX = 256
 DNS_TCP_PENDING_MAX = 256
 DNS_TCP_MESSAGES_MAX = 64
 
+# An MQTT CONNECT can be split across TCP segments, and the Connect Flags byte
+# that shows a username or password can land in a later segment.
+MQTT_PENDING_MAX = 256
+MQTT_CONNECT_HEAD_MAX = 64
+
 
 def _http_headers_done(data: bytes) -> bool:
     """True once the header block of an HTTP request has its blank line."""
@@ -344,6 +383,8 @@ class Collector:
         self._http_pending: dict[tuple, list] = {}
         # DNS over TCP streams: (src, sport, dst, dport) -> [next seq, bytes, skip]
         self._dns_tcp: dict[tuple, list] = {}
+        # MQTT CONNECT packets split across TCP segments: same key -> [next seq, bytes]
+        self._mqtt_pending: dict[tuple, list] = {}
         self._quic = InitialReader()
         self._defrag = Defragmenter()
 
@@ -404,15 +445,18 @@ class Collector:
             self._note_banner(ip.src, int(l4.sport), int(l4.dport), proto, payload)
             hello = None
             request = None
+            mqtt = None
             if proto == "tcp" and payload:
                 hello = self._join_client_hello(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                 int(l4.seq), payload)
                 request = self._join_http_request(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                   int(l4.seq), payload)
+                mqtt = self._join_mqtt_connect(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                               int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
-                          tls_probe=True, hello=hello, request=request)
+                          tls_probe=True, hello=hello, request=request, mqtt=mqtt)
         # Inbound to focused device (bytes_in)
         elif self._wanted(ip.dst):
             self._account(ip.dst, ip.src, l4.sport if hasattr(l4, "sport") else l4.dport,
@@ -509,6 +553,7 @@ class Collector:
         if proto == "tcp":
             hello = self._join_client_hello(src, sport, dst, dport, seq, payload)
             request = self._join_http_request(src, sport, dst, dport, seq, payload)
+            mqtt = self._join_mqtt_connect(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -534,7 +579,7 @@ class Collector:
             auth = parse_http_auth_scheme(request or payload)
             if auth:
                 f.plaintext_auth.add(auth)
-            mqtt_auth = parse_mqtt_connect_creds(payload)
+            mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
             if mqtt_auth:
                 f.plaintext_auth.add(mqtt_auth)
         if proto == "udp" and (dport == 443 or hello):
@@ -611,6 +656,38 @@ class Collector:
         del self._tls_pending[key]
         return data[:need]
 
+    def _join_mqtt_connect(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                           payload: bytes) -> bytes | None:
+        """Return an MQTT CONNECT once its header through Connect Flags is complete.
+
+        Only connections whose first segment starts an MQTT CONNECT that is cut
+        off before the Connect Flags byte are tracked. In-order segments are
+        joined; a retransmission is ignored and a gap drops the attempt.
+        """
+        key = (src, sport, dst, dport)
+        pending = self._mqtt_pending.get(key)
+        if pending is None:
+            end = mqtt_connect_header_end(payload)
+            if end is None or end <= len(payload):
+                return None
+            if len(self._mqtt_pending) >= MQTT_PENDING_MAX:
+                self._mqtt_pending.pop(next(iter(self._mqtt_pending)))
+            self._mqtt_pending[key] = [(seq + len(payload)) & 0xFFFFFFFF, payload]
+            return None
+        next_seq, data = pending
+        ahead = (seq - next_seq) & 0xFFFFFFFF
+        if ahead:
+            if ahead < 0x80000000:  # a gap: a segment is missing from the capture
+                del self._mqtt_pending[key]
+            return None  # otherwise a resend of data already joined
+        data += payload
+        end = mqtt_connect_header_end(data)
+        if end is not None and end > len(data) and len(data) < MQTT_CONNECT_HEAD_MAX:
+            pending[0], pending[1] = (seq + len(payload)) & 0xFFFFFFFF, data
+            return None
+        del self._mqtt_pending[key]
+        return data
+
     def _join_http_request(self, src: str, sport: int, dst: str, dport: int, seq: int,
                            payload: bytes) -> bytes | None:
         """Return a plaintext HTTP request once its header block is complete, else None.
@@ -643,7 +720,7 @@ class Collector:
 
     def _account(self, device_ip, peer_ip, port, proto, nbytes, bucket, payload, *,
                  outbound: bool, tls_probe: bool, hello: bytes | None = None,
-                 request: bytes | None = None) -> None:
+                 request: bytes | None = None, mqtt: bytes | None = None) -> None:
         from .models import Flow
 
         broadcast = is_broadcast_or_multicast(peer_ip)
@@ -696,7 +773,7 @@ class Collector:
                 auth = parse_http_auth_scheme(request or payload)
                 if auth:
                     f.plaintext_auth.add(auth)
-                mqtt_auth = parse_mqtt_connect_creds(payload)
+                mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
                 if mqtt_auth:
                     f.plaintext_auth.add(mqtt_auth)
             if proto == "udp" and (port == 443 or hello):
@@ -708,7 +785,7 @@ class Collector:
             auth = parse_http_auth_scheme(request or payload)
             if auth:
                 f.plaintext_auth.add(auth)
-            mqtt_auth = parse_mqtt_connect_creds(payload)
+            mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
             if mqtt_auth:
                 f.plaintext_auth.add(mqtt_auth)
 
