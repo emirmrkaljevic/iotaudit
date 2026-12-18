@@ -13,6 +13,11 @@ from .quic import InitialReader
 
 TLS_VERSIONS = {0x0300: "SSL3.0", 0x0301: "TLS1.0", 0x0302: "TLS1.1", 0x0303: "TLS1.2", 0x0304: "TLS1.3"}
 HTTP_METHODS = (b"GET ", b"POST ", b"PUT ", b"HEAD ", b"DELETE ", b"PATCH ", b"OPTIONS ")
+# RTSP (RFC 7826) has the same header syntax as HTTP. Cameras and recorders
+# often stream over plain RTSP on port 554 or 8554 with Basic or Digest login.
+RTSP_METHODS = (b"DESCRIBE ", b"ANNOUNCE ", b"SETUP ", b"PLAY ", b"PAUSE ", b"TEARDOWN ",
+                b"GET_PARAMETER ", b"SET_PARAMETER ", b"REDIRECT ", b"RECORD ")
+REQUEST_METHODS = HTTP_METHODS + RTSP_METHODS
 
 
 # Home LANs are almost always a /24 inside these ranges, so an address ending in
@@ -130,15 +135,34 @@ _HTTP_AUTH_SCHEMES = {
 }
 
 
-def parse_http_auth_scheme(payload: bytes) -> str | None:
-    """Auth scheme of an unencrypted HTTP Authorization header, or None.
+def _request_url_userinfo(payload: bytes) -> bool:
+    """True when the request line carries user:password@ in an absolute URL."""
+    first = payload.split(b"\n", 1)[0].rstrip(b"\r")
+    parts = first.split(b" ")
+    if len(parts) < 3:
+        return False
+    target = parts[1]
+    scheme, sep, rest = target.partition(b"://")
+    if not sep or scheme.lower() not in (b"http", b"rtsp", b"rtsps"):
+        return False
+    authority = rest.split(b"/", 1)[0].split(b"?", 1)[0]
+    userinfo, at, _host = authority.rpartition(b"@")
+    return bool(at) and b":" in userinfo and bool(userinfo.split(b":", 1)[1])
 
-    Returns only the scheme name (such as "HTTP Basic" or "HTTP Bearer") and
-    never returns or stores the credential value itself.
+
+def parse_http_auth_scheme(payload: bytes) -> str | None:
+    """Auth scheme of an unencrypted HTTP or RTSP request, or None.
+
+    Returns only the scheme name (such as "HTTP Basic", "RTSP Digest" or
+    "RTSP URL credentials") and never returns or stores the credential value
+    itself. When a request has both an Authorization header and a password in
+    the URL, the header scheme is returned.
     """
-    if not payload.startswith(HTTP_METHODS):
+    if not payload.startswith(REQUEST_METHODS):
         return None
     lines = payload.split(b"\n")
+    rtsp = lines[0].rstrip(b"\r").endswith(b" RTSP/1.0")
+    prefix = "RTSP" if rtsp else "HTTP"
     if not payload.endswith(b"\n"):
         lines = lines[:-1]
     for line in lines[1:40]:
@@ -155,7 +179,13 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
         if not val:
             continue
         scheme = val.split(None, 1)[0].decode("ascii", "replace").lower()
-        return _HTTP_AUTH_SCHEMES.get(scheme, "HTTP Authorization")
+        label = _HTTP_AUTH_SCHEMES.get(scheme)
+        if label is None:
+            return f"{prefix} Authorization"
+        return prefix + label[4:]
+    # The request line is complete once any line break follows it.
+    if b"\n" in payload and _request_url_userinfo(payload):
+        return f"{prefix} URL credentials"
     return None
 
 
@@ -592,7 +622,7 @@ class Collector:
         key = (src, sport, dst, dport)
         pending = self._http_pending.get(key)
         if pending is None:
-            if not payload.startswith(HTTP_METHODS) or _http_headers_done(payload):
+            if not payload.startswith(REQUEST_METHODS) or _http_headers_done(payload):
                 return None
             if len(self._http_pending) >= HTTP_PENDING_MAX:
                 self._http_pending.pop(next(iter(self._http_pending)))
