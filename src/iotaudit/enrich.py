@@ -204,28 +204,32 @@ class Geo:
         return None
 
 
-_asn_rows: list[tuple[int, int, int, str]] | None = None
+_asn_tables: dict[int, tuple[list[tuple[int, int, int, str]], list[int]]] | None = None
 
 
 def _load_asn():
-    global _asn_rows
-    if _asn_rows is not None:
-        return _asn_rows
+    global _asn_tables
+    if _asn_tables is not None:
+        return _asn_tables
     import gzip
     import ipaddress
     from importlib import resources
-    rows: list[tuple[int, int, int, str]] = []
+    by_ver: dict[int, list[tuple[int, int, int, str]]] = {4: [], 6: []}
     try:
         raw = (resources.files("iotaudit") / "data" / "ip2asn-lite.tsv.gz").read_bytes()
         for line in gzip.decompress(raw).decode().splitlines():
             start, end, asn, org = line.split("	", 3)
-            rows.append((int(ipaddress.ip_address(start)), int(ipaddress.ip_address(end)),
-                         int(asn), org))
-        rows.sort()
+            a_start = ipaddress.ip_address(start)
+            a_end = ipaddress.ip_address(end)
+            if a_start.version != a_end.version:
+                continue
+            by_ver[a_start.version].append((int(a_start), int(a_end), int(asn), org))
+        for rows in by_ver.values():
+            rows.sort()
     except Exception:  # noqa: BLE001
-        rows = []
-    _asn_rows = rows
-    return rows
+        by_ver = {4: [], 6: []}
+    _asn_tables = {v: (rows, [r[0] for r in rows]) for v, rows in by_ver.items()}
+    return _asn_tables
 
 
 def asn_org(ip: str) -> tuple[int | None, str | None]:
@@ -233,20 +237,16 @@ def asn_org(ip: str) -> tuple[int | None, str | None]:
     import bisect
     import ipaddress
     try:
-        n = int(ipaddress.ip_address(ip))
+        addr = ipaddress.ip_address(ip)
     except ValueError:
         return None, None
-    rows = _load_asn()
+    rows, starts = _load_asn().get(addr.version, ([], []))
     if not rows:
         return None, None
-    starts = [r[0] for r in rows]
+    n = int(addr)
     i = bisect.bisect_right(starts, n) - 1
     if i >= 0 and rows[i][0] <= n <= rows[i][1]:
         return rows[i][2], rows[i][3]
-    # linear fallback near ends
-    for start, end, asn, org in rows:
-        if start <= n <= end:
-            return asn, org
     return None, None
 
 
