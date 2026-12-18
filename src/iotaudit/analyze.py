@@ -58,6 +58,7 @@ def _apply_flow(d: Destination, f) -> None:
     if getattr(f, "ech", False):
         d.ech = True
         d.ech_names |= {n for n in map(host_name, f.ech_names) if n}
+    d.plaintext_auth |= set(getattr(f, "plaintext_auth", ()) or ())
     for k, v in (f.series or {}).items():
         d.series[k] = d.series.get(k, 0) + v
     d.__dict__.setdefault("_transports", set()).add((f.dport, f.proto))
@@ -80,6 +81,13 @@ def _apply_flow(d: Destination, f) -> None:
             "confidence": "certain",
             "readable_fraction": 1.0,
             "detail": "HTTP plaintext observed.",
+        }
+    elif any(k.startswith("MQTT") for k in (getattr(f, "plaintext_auth", ()) or ())):
+        ver = {
+            "kind": "plaintext",
+            "confidence": "certain",
+            "readable_fraction": 1.0,
+            "detail": "Plaintext MQTT CONNECT observed.",
         }
     elif f.proto == "udp" and f.dport == 123 and ntp_verdict(f.payload_samples):
         ver = ntp_verdict(f.payload_samples)

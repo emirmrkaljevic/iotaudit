@@ -29,6 +29,7 @@ GRADES = [(90, "A"), (75, "B"), (60, "C"), (45, "D"), (30, "E"), (0, "F")]
 
 CATEGORY_BY_TITLE = {
     "Unencrypted": "encryption",
+    "Credentials sent": "credential",
     "Non-standard encryption": "encryption",
     "Encryption not verified": "encryption",
     "Tracker": "tracker",
@@ -318,6 +319,17 @@ def findings_for(device) -> list[dict]:
                 "detail": f"Traffic to {label} (ports {sorted(d.ports)}) looks encrypted by entropy "
                           f"but is not TLS. {d.encryption_detail or ''}",
                 "confidence": "medium",
+            })
+        if getattr(d, "plaintext_auth", None):
+            kinds = ", ".join(sorted(d.plaintext_auth))
+            f.append({
+                "severity": "high",
+                "title": "Credentials sent unencrypted",
+                "detail": f"Sent {kinds} credentials without encryption to {label} "
+                          f"(ports {sorted(d.ports)}). Anyone on the same network or path "
+                          "can read them (credential values are not stored).",
+                "category": "credential", "confidence": "certain",
+                "evidence": {"methods": sorted(d.plaintext_auth)},
             })
         old_tls = sorted(v for v in d.tls_versions if v in OUTDATED_TLS)
         if old_tls:

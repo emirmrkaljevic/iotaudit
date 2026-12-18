@@ -121,6 +121,89 @@ def parse_http_host(payload: bytes) -> str | None:
     return ""
 
 
+_HTTP_AUTH_SCHEMES = {
+    "basic": "HTTP Basic",
+    "bearer": "HTTP Bearer",
+    "digest": "HTTP Digest",
+    "ntlm": "HTTP NTLM",
+    "negotiate": "HTTP Negotiate",
+}
+
+
+def parse_http_auth_scheme(payload: bytes) -> str | None:
+    """Auth scheme of an unencrypted HTTP Authorization header, or None.
+
+    Returns only the scheme name (such as "HTTP Basic" or "HTTP Bearer") and
+    never returns or stores the credential value itself.
+    """
+    if not payload.startswith(HTTP_METHODS):
+        return None
+    lines = payload.split(b"\n")
+    if not payload.endswith(b"\n"):
+        lines = lines[:-1]
+    for line in lines[1:40]:
+        line = line.rstrip(b"\r")
+        if not line:
+            break
+        low = line.lower()
+        if low.startswith(b"authorization:"):
+            val = line[14:].strip()
+        elif low.startswith(b"proxy-authorization:"):
+            val = line[20:].strip()
+        else:
+            continue
+        if not val:
+            continue
+        scheme = val.split(None, 1)[0].decode("ascii", "replace").lower()
+        return _HTTP_AUTH_SCHEMES.get(scheme, "HTTP Authorization")
+    return None
+
+
+def parse_mqtt_connect_creds(payload: bytes) -> str | None:
+    """Credential kind carried in a plaintext MQTT CONNECT packet, or None.
+
+    Checks only the protocol header and Connect Flags byte (username and
+    password bits); the username and password values are never read or stored.
+    """
+    if len(payload) < 12 or payload[0] != 0x10:
+        return None
+    # Remaining Length is 1..4 variable-length bytes (MQTT 3.1/3.1.1/5.0).
+    pos = 1
+    for _ in range(4):
+        if pos >= len(payload):
+            return None
+        b = payload[pos]
+        pos += 1
+        if not (b & 0x80):
+            break
+    else:
+        return None
+    if pos + 2 > len(payload):
+        return None
+    plen = int.from_bytes(payload[pos:pos + 2], "big")
+    pos += 2
+    if pos + plen + 2 > len(payload):
+        return None
+    proto_name = payload[pos:pos + plen]
+    if proto_name not in (b"MQTT", b"MQIsdp"):
+        return None
+    level = payload[pos + plen]
+    if level not in (3, 4, 5):
+        return None
+    flags = payload[pos + plen + 1]
+    if flags & 0x01:  # reserved bit must be 0 in MQTT CONNECT
+        return None
+    has_user = bool(flags & 0x80)
+    has_pass = bool(flags & 0x40)
+    if has_user and has_pass:
+        return "MQTT username and password"
+    if has_pass:
+        return "MQTT password"
+    if has_user:
+        return "MQTT username"
+    return None
+
+
 def host_name(value: str | None) -> str | None:
     """Lowercase DNS name from a Host header or SNI value, without port or trailing dot.
 
@@ -412,11 +495,18 @@ class Collector:
                     f.tls_offers.add(ver)
                 if sni:
                     f.names.add(sni)
-        host = parse_http_host(request or payload) if proto == "tcp" else None
-        if host is not None:
-            f.plaintext_http, f.http_host = True, host or f.http_host
-            if host:
-                f.names.add(host)
+        if proto == "tcp":
+            host = parse_http_host(request or payload)
+            if host is not None:
+                f.plaintext_http, f.http_host = True, host or f.http_host
+                if host:
+                    f.names.add(host)
+            auth = parse_http_auth_scheme(request or payload)
+            if auth:
+                f.plaintext_auth.add(auth)
+            mqtt_auth = parse_mqtt_connect_creds(payload)
+            if mqtt_auth:
+                f.plaintext_auth.add(mqtt_auth)
         if proto == "udp" and (dport == 443 or hello):
             f.tls = True
             f.tls_version = f.tls_version or "QUIC"
@@ -572,6 +662,13 @@ class Collector:
                 f.plaintext_http, f.http_host = True, host or f.http_host
                 if host:
                     f.names.add(host)
+            if proto == "tcp":
+                auth = parse_http_auth_scheme(request or payload)
+                if auth:
+                    f.plaintext_auth.add(auth)
+                mqtt_auth = parse_mqtt_connect_creds(payload)
+                if mqtt_auth:
+                    f.plaintext_auth.add(mqtt_auth)
             if proto == "udp" and (port == 443 or hello):
                 f.tls = True
                 f.tls_version = f.tls_version or "QUIC"
