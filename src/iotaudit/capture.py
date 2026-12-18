@@ -702,10 +702,23 @@ class Collector:
                     target = _dns_name(rr.rdata)
                     if target:
                         alias_of.setdefault(target, set()).add(_dns_name(rr.rrname))
+            from .enrich import canon_ip
+
             for rr in records:
-                if getattr(rr, "type", None) in (1, 28):
+                rtype = getattr(rr, "type", None)
+                if rtype in (1, 28):
+                    rdata = getattr(rr, "rdata", None)
+                    if rdata is None:
+                        continue
                     names = _cname_chain(_dns_name(rr.rrname), alias_of)
-                    self.dns.setdefault(str(rr.rdata), set()).update(n for n in names if n)
+                    self.dns.setdefault(canon_ip(str(rdata)), set()).update(n for n in names if n)
+                elif rtype in (64, 65):
+                    ips = _svcb_hint_ips(rr)
+                    if ips:
+                        names = _cname_chain(_dns_name(rr.rrname), alias_of)
+                        clean = {n for n in names if n}
+                        for hint_ip in ips:
+                            self.dns.setdefault(canon_ip(hint_ip), set()).update(clean)
 
 
     def _dns_over_tcp(self, pkt, ip) -> None:
@@ -967,6 +980,54 @@ class Collector:
                 self._mac_hostnames[key] = name
             if src:
                 self._apply_mac_hostname(src, mac)
+
+
+def _svcb_hint_ips(rr) -> list[str]:
+    """IPv4 and IPv6 hint addresses from a DNS SVCB (64) or HTTPS (65) record."""
+    out: list[str] = []
+    params = getattr(rr, "svc_params", None)
+    if params is not None:
+        for p in params:
+            if getattr(p, "key", None) not in (4, 6):
+                continue
+            val = getattr(p, "value", None)
+            if isinstance(val, (list, tuple)):
+                for item in val:
+                    try:
+                        out.append(str(ipaddress.ip_address(str(item))))
+                    except ValueError:
+                        continue
+        return out
+    raw = getattr(rr, "rdata", None)
+    if not isinstance(raw, (bytes, bytearray)) or len(raw) < 3:
+        return out
+    # RFC 9460 wire format: 2-byte priority, uncompressed target name, then TLV params.
+    if int.from_bytes(raw[:2], "big") == 0:
+        return out  # AliasMode carries no SvcParams
+    pos = 2
+    while pos < len(raw):
+        llen = raw[pos]
+        pos += 1
+        if llen == 0:
+            break
+        if llen & 0xC0 or pos + llen > len(raw):
+            return out
+        pos += llen
+    while pos + 4 <= len(raw):
+        key = int.from_bytes(raw[pos:pos + 2], "big")
+        vlen = int.from_bytes(raw[pos + 2:pos + 4], "big")
+        pos += 4
+        if pos + vlen > len(raw):
+            break
+        val = raw[pos:pos + vlen]
+        pos += vlen
+        if key == 4 and vlen % 4 == 0:
+            for i in range(0, vlen, 4):
+                out.append(str(ipaddress.IPv4Address(val[i:i + 4])))
+        elif key == 6 and vlen % 16 == 0:
+            for i in range(0, vlen, 16):
+                out.append(str(ipaddress.IPv6Address(val[i:i + 16])))
+    return out
 
 
 def _dns_name(value) -> str:
