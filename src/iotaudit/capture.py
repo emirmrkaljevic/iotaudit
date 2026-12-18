@@ -672,6 +672,15 @@ class Collector:
             if proto == "udp" and (port == 443 or hello):
                 f.tls = True
                 f.tls_version = f.tls_version or "QUIC"
+        elif payload and tls_probe and outbound and lan and proto == "tcp":
+            # Credentials sent in the clear to a hub, broker or camera on the
+            # home network are readable by anyone on that network too.
+            auth = parse_http_auth_scheme(request or payload)
+            if auth:
+                f.plaintext_auth.add(auth)
+            mqtt_auth = parse_mqtt_connect_creds(payload)
+            if mqtt_auth:
+                f.plaintext_auth.add(mqtt_auth)
 
     def _dns(self, dns, ip) -> None:
         if dns.qr == 0 and dns.qd:

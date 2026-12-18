@@ -426,6 +426,21 @@ def findings_for(device) -> list[dict]:
                 "detail": detail,
                 "category": "dns", "confidence": confidence,
             })
+    # Credentials sent in the clear to a hub, broker or camera on the home
+    # network, including over IPv6 link-local, are recorded on the LAN peer.
+    for d in device.lan_peers.values():
+        if getattr(d, "plaintext_auth", None):
+            kinds = ", ".join(sorted(d.plaintext_auth))
+            label = ", ".join(sorted(d.domains)) or d.ip
+            f.append({
+                "severity": "high",
+                "title": "Credentials sent unencrypted",
+                "detail": f"Sent {kinds} credentials without encryption to {label} on the local "
+                          f"network (ports {sorted(d.ports)}). Anyone on the same network "
+                          "can read them (credential values are not stored).",
+                "category": "credential", "confidence": "certain",
+                "evidence": {"methods": sorted(d.plaintext_auth), "lan": True},
+            })
     # Classic public DNS also via destination list even if org enrichment named it
     for d in dests:
         if dest_uses_classic_dns(d) and not any(x["title"].startswith("Hardcoded") for x in f):
