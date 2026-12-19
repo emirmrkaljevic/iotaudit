@@ -180,3 +180,36 @@ def test_report_redact_hides_nested_capture_metadata(tmp_path, capsys):
     assert "8.8.8.8" in html and "device.example" in html
     assert "source:" not in html
     assert "ExampleNet" not in html
+def test_redact_strips_cgnat_ipv6_zone_and_normalizes_ipv6():
+    data = {
+        "devices": [
+            {
+                "ip": "100.64.12.34",
+                "hostname": "cam",
+                "verdict": "cam talks to FE80::0001 and fe80::1%wlan0 and 52.1.2.3",
+                "destinations": [
+                    {"ip": "100.100.5.6", "domains": []},
+                    {"ip": "fe80::1", "domains": []},
+                    {"ip": "52.1.2.3", "domains": ["cloud.example"]},
+                ],
+            },
+            {
+                "ip": "192.168.1.50",
+                "hostname": "cam-kitchen",
+                "verdict": "cam-kitchen shares a hub with cam",
+            },
+        ]
+    }
+    out = redact_audit(data)
+    text = json.dumps(out)
+    for secret in ("100.64.12.34", "100.100.5.6", "FE80::0001", "fe80::1", "wlan0", "cam-kitchen", "cam"):
+        assert secret not in text
+    assert "52.1.2.3" in text and "cloud.example" in text
+    first, second = out["devices"]
+    # All three IPv6 spellings collapse to the same placeholder and drop %wlan0.
+    v6_label = first["destinations"][1]["ip"]
+    assert v6_label.startswith("lan-")
+    assert first["verdict"] == f"host-1 talks to {v6_label} and {v6_label} and 52.1.2.3"
+    # Longer hostname is replaced before its prefix so cam-kitchen does not turn into host-1-kitchen.
+    assert second["hostname"] == "host-2"
+    assert second["verdict"] == "host-2 shares a hub with host-1"

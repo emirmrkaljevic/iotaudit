@@ -1,11 +1,11 @@
 """Remove local network details from a saved audit before sharing it.
 
-Private and link-local IP addresses, MAC addresses, local hostnames, and
-capture source details (interface names, SSIDs, file paths) are replaced with
-stable placeholders, so the same device keeps the same label everywhere in the
-file. Capture metadata is removed from the top-level meta object and from any
-nested meta object. Public cloud destinations stay as they are: they are the
-point of the report.
+Private, CGNAT (100.64.0.0/10), and link-local IP addresses, MAC addresses,
+local hostnames, and capture source details (interface names, SSIDs, file
+paths) are replaced with stable placeholders, so the same device keeps the
+same label everywhere in the file. Capture metadata is removed from the
+top-level meta object and from any nested meta object. Public cloud
+destinations stay as they are: they are the point of the report.
 """
 
 from __future__ import annotations
@@ -15,7 +15,11 @@ import re
 
 _MAC = re.compile(r"\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
-_IPV6 = re.compile(r"(?<![0-9A-Za-z:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Za-z:])")
+_IPV6 = re.compile(
+    r"(?<![0-9A-Za-z:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}"
+    r"(?:%[0-9A-Za-z._-]+)?(?![0-9A-Za-z:])"
+)
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")
 _LOCAL_NAME_KEYS = {"hostname", "mdns_name", "dhcp_name"}
 # Capture-session keys. These are not used for findings or HTTP fields in
 # iotaudit audits, so they are dropped wherever they appear as object keys.
@@ -27,12 +31,24 @@ _META_ONLY_DROP = frozenset({"source", "path"})
 _META_DROP = _CAPTURE_DROP | _META_ONLY_DROP
 
 
-def _is_local(text: str) -> bool:
+def _parse_ip(text: str):
+    base = text.split("%", 1)[0]
     try:
-        addr = ipaddress.ip_address(text)
+        return ipaddress.ip_address(base)
     except ValueError:
+        return None
+
+
+def _is_local(text: str) -> bool:
+    addr = _parse_ip(text)
+    if addr is None:
         return False
-    return addr.is_private or addr.is_link_local or addr.is_loopback
+    return (
+        addr.is_private
+        or addr.is_link_local
+        or addr.is_loopback
+        or (addr.version == 4 and addr in _CGNAT)
+    )
 
 
 class Redactor:
@@ -42,9 +58,11 @@ class Redactor:
         self.names: dict[str, str] = {}
 
     def ip(self, text: str) -> str:
-        if text not in self.ips:
-            self.ips[text] = f"lan-{len(self.ips) + 1}"
-        return self.ips[text]
+        addr = _parse_ip(text)
+        key = str(addr) if addr is not None else text
+        if key not in self.ips:
+            self.ips[key] = f"lan-{len(self.ips) + 1}"
+        return self.ips[key]
 
     def mac(self, text: str) -> str:
         key = text.lower().replace("-", ":")
@@ -62,7 +80,7 @@ class Redactor:
         value = _MAC.sub(lambda m: self.mac(m.group(0)), value)
         value = _IPV4.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
         value = _IPV6.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
-        for real, label in self.names.items():
+        for real, label in sorted(self.names.items(), key=lambda kv: len(kv[0]), reverse=True):
             value = value.replace(real, label)
         return value
 
