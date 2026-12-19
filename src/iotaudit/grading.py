@@ -321,16 +321,21 @@ def findings_for(device) -> list[dict]:
                 "confidence": "medium",
             })
         if getattr(d, "plaintext_auth", None):
-            kinds = ", ".join(sorted(d.plaintext_auth))
-            f.append({
-                "severity": "high",
-                "title": "Credentials sent unencrypted",
-                "detail": f"Sent {kinds} credentials without encryption to {label} "
-                          f"(ports {sorted(d.ports)}). Anyone on the same network or path "
-                          "can read them (credential values are not stored).",
-                "category": "credential", "confidence": "certain",
-                "evidence": {"methods": sorted(d.plaintext_auth)},
-            })
+            telnet = sorted(k for k in d.plaintext_auth if k.startswith("Telnet"))
+            sent = sorted(k for k in d.plaintext_auth if not k.startswith("Telnet"))
+            if sent:
+                kinds = ", ".join(sent)
+                f.append({
+                    "severity": "high",
+                    "title": "Credentials sent unencrypted",
+                    "detail": f"Sent {kinds} credentials without encryption to {label} "
+                              f"(ports {sorted(d.ports)}). Anyone on the same network or path "
+                              "can read them (credential values are not stored).",
+                    "category": "credential", "confidence": "certain",
+                    "evidence": {"methods": sent},
+                })
+            if telnet:
+                f.append(_telnet_finding(telnet, label, remote=True))
         old_tls = sorted(v for v in d.tls_versions if v in OUTDATED_TLS)
         if old_tls:
             f.append({
@@ -432,15 +437,23 @@ def findings_for(device) -> list[dict]:
         if getattr(d, "plaintext_auth", None):
             kinds = ", ".join(sorted(d.plaintext_auth))
             label = ", ".join(sorted(d.domains)) or d.ip
-            f.append({
-                "severity": "high",
-                "title": "Credentials sent unencrypted",
-                "detail": f"Sent {kinds} credentials without encryption to {label} on the local "
-                          f"network (ports {sorted(d.ports)}). Anyone on the same network "
-                          "can read them (credential values are not stored).",
-                "category": "credential", "confidence": "certain",
-                "evidence": {"methods": sorted(d.plaintext_auth), "lan": True},
-            })
+            telnet = sorted(k for k in d.plaintext_auth if k.startswith("Telnet"))
+            sent = sorted(k for k in d.plaintext_auth if not k.startswith("Telnet"))
+            if sent:
+                sent_kinds = ", ".join(sent)
+                f.append({
+                    "severity": "high",
+                    "title": "Credentials sent unencrypted",
+                    "detail": f"Sent {sent_kinds} credentials without encryption to {label} on the local "
+                              f"network (ports {sorted(d.ports)}). Anyone on the same network "
+                              "can read them (credential values are not stored).",
+                    "category": "credential", "confidence": "certain",
+                    "evidence": {"methods": sent, "lan": True},
+                })
+            if telnet:
+                item = _telnet_finding(telnet, label, remote=False)
+                item["evidence"]["lan"] = True
+                f.append(item)
     # Classic public DNS also via destination list even if org enrichment named it
     for d in dests:
         if dest_uses_classic_dns(d) and not any(x["title"].startswith("Hardcoded") for x in f):
@@ -612,6 +625,22 @@ def findings_for(device) -> list[dict]:
         seen.add(key)
         out.append(_normalize(x))
     return out
+
+
+
+def _telnet_finding(methods: list[str], label: str, *, remote: bool) -> dict:
+    """Finding for login prompts the device's own Telnet server sent in cleartext."""
+    asked = "a username and a password" if "Telnet password" in methods else "a login name"
+    where = "" if remote else " on the local network"
+    return {
+        "severity": "high",
+        "title": "Telnet login offered without encryption",
+        "detail": f"The device's Telnet server asked {label}{where} for {asked}. Telnet sends "
+                  "everything typed, including the password, in cleartext, so anyone on the "
+                  "same network or path can read the login (nothing typed is stored).",
+        "category": "credential", "confidence": "certain",
+        "evidence": {"methods": methods},
+    }
 
 
 def grade(findings: list[dict], hints: list[dict] | None = None) -> tuple[int, str]:

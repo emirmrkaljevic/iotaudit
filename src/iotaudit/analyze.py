@@ -89,7 +89,7 @@ def _apply_flow(d: Destination, f) -> None:
             "readable_fraction": 1.0,
             "detail": "Plaintext MQTT CONNECT observed.",
         }
-    elif any(k.startswith(("FTP", "SMTP", "RTSP")) for k in (getattr(f, "plaintext_auth", ()) or ())):
+    elif any(k.startswith(("FTP", "SMTP", "RTSP", "Telnet")) for k in (getattr(f, "plaintext_auth", ()) or ())):
         ver = {
             "kind": "plaintext",
             "confidence": "certain",

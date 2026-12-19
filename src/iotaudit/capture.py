@@ -450,6 +450,51 @@ def parse_http_body_creds(data: bytes) -> str | None:
     return None
 
 
+_TELNET_PORTS = frozenset({23, 2323})
+_TELNET_LOGIN_PROMPTS = (b"login:", b"username:", b"user name:", b"user:")
+_TELNET_PASSWORD_PROMPTS = (b"password:", b"passwd:")
+
+
+def strip_telnet_commands(data: bytes) -> bytes:
+    """Telnet data without IAC option negotiation (RFC 854)."""
+    out = bytearray()
+    i = 0
+    n = len(data)
+    while i < n:
+        b = data[i]
+        if b != 255:
+            out.append(b)
+            i += 1
+            continue
+        if i + 1 >= n:
+            break
+        cmd = data[i + 1]
+        if cmd == 255:
+            out.append(255)
+            i += 2
+        elif 251 <= cmd <= 254:  # WILL, WONT, DO, DONT plus option byte
+            i += 3
+        elif cmd == 250:  # subnegotiation, ends with IAC SE
+            j = data.find(b"\xff\xf0", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            i += 2
+    return bytes(out)
+
+
+def parse_telnet_prompt(text: bytes) -> str | None:
+    """'Telnet password' or 'Telnet login' in server output, or None.
+
+    Only the prompt text is looked for; nothing the client types is read.
+    """
+    low = text.lower()
+    if any(p in low for p in _TELNET_PASSWORD_PROMPTS):
+        return "Telnet password"
+    if any(p in low for p in _TELNET_LOGIN_PROMPTS):
+        return "Telnet login"
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None) -> list[str]:
     """Credential kinds carried in the clear in one TCP payload, as labels only.
@@ -578,6 +623,12 @@ MQTT_CONNECT_HEAD_MAX = 64
 HTTP_BODY_MAX = 16384
 HTTP_BODY_PENDING_MAX = 256
 
+# Telnet servers on the device (ports 23 and 2323) send "login:" and
+# "Password:" prompts that can be split across segments or mixed with option
+# negotiation. Server output is kept per session up to this size.
+TELNET_TEXT_MAX = 512
+TELNET_SESSIONS_MAX = 256
+
 
 def _http_headers_done(data: bytes) -> bool:
     """True once the header block of an HTTP request has its blank line."""
@@ -632,6 +683,9 @@ class Collector:
         # POST/PUT/PATCH requests whose body continues in later segments:
         # same key -> [next seq, bytes, body bytes expected or None]
         self._http_body_pending: dict[tuple, list] = {}
+        # Output of the device's own Telnet server: (client, client port, device,
+        # telnet port) -> [next seq or None, text so far]
+        self._telnet_out: dict[tuple, list] = {}
         self._quic = InitialReader()
         self._defrag = Defragmenter()
 
@@ -689,6 +743,9 @@ class Collector:
         if self._wanted(ip.src):
             if proto == "tcp":
                 self._learn_tcp_syn(ip.src, ip.dst, int(l4.dport), pkt[TCP])
+                if payload and int(l4.sport) in _TELNET_PORTS:
+                    self._note_telnet_prompt(ip.dst, int(l4.dport), ip.src, int(l4.sport),
+                                             int(l4.seq), payload)
             self._note_banner(ip.src, int(l4.sport), int(l4.dport), proto, payload)
             hello = None
             request = None
@@ -774,6 +831,8 @@ class Collector:
         payload = bytes(l4.payload) if l4.payload else b""
         dport = int(getattr(l4, "dport", 0) or 0)
         sport = int(getattr(l4, "sport", 0) or 0)
+        if proto == "tcp" and payload and sport in _TELNET_PORTS:
+            self._note_telnet_prompt(dst, dport, src, sport, int(l4.seq), payload, ipv6=True)
         key = (src, dst, dport, proto)
         f = self.ipv6_flows.get(key) or Flow(src, dst, dport, proto, lan=True)
         self.ipv6_flows[key] = f
@@ -975,6 +1034,45 @@ class Collector:
             return None
         del self._http_body_pending[key]
         return data
+
+    def _note_telnet_prompt(self, client: str, cport: int, device: str, tport: int,
+                            seq: int, payload: bytes, ipv6: bool = False) -> None:
+        """Record login or password prompts the device's Telnet server sends.
+
+        The prompt shows that the device asks for a login over Telnet, which
+        sends whatever is typed in cleartext. It is recorded on the flow of
+        data sent to the client, keyed by the client's port.
+        """
+        key = (client, cport, device, tport)
+        state = self._telnet_out.get(key)
+        if state is None:
+            if len(self._telnet_out) >= TELNET_SESSIONS_MAX:
+                self._telnet_out.pop(next(iter(self._telnet_out)))
+            state = [None, b""]
+            self._telnet_out[key] = state
+        next_seq, text = state
+        if next_seq is not None:
+            ahead = (seq - next_seq) & 0xFFFFFFFF
+            if ahead == 0:
+                pass
+            elif ahead < 0x80000000:
+                text = b""  # gap: start again from this segment
+            else:
+                return  # retransmission of output already read
+        text = (text + strip_telnet_commands(payload))[-TELNET_TEXT_MAX:]
+        state[0], state[1] = (seq + len(payload)) & 0xFFFFFFFF, text
+        kind = parse_telnet_prompt(text)
+        if not kind:
+            return
+        key = (device, client, cport, "tcp")
+        if ipv6:
+            store, lan = self.ipv6_flows, True
+        else:
+            lan = is_private(client) or is_broadcast_or_multicast(client)
+            store = self.lan_flows if lan else self.flows
+        f = store.get(key) or Flow(device, client, cport, "tcp", lan=lan)
+        store[key] = f
+        f.plaintext_auth.add(kind)
 
     def _join_http_request(self, src: str, sport: int, dst: str, dport: int, seq: int,
                            payload: bytes) -> bytes | None:
