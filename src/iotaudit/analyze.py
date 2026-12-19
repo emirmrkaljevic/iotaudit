@@ -89,7 +89,7 @@ def _apply_flow(d: Destination, f) -> None:
             "readable_fraction": 1.0,
             "detail": "Plaintext MQTT CONNECT observed.",
         }
-    elif any(k.startswith(("FTP", "SMTP", "RTSP", "Telnet")) for k in (getattr(f, "plaintext_auth", ()) or ())):
+    elif any(k.startswith(("FTP", "SMTP", "RTSP", "Telnet", "SNMP")) for k in (getattr(f, "plaintext_auth", ()) or ())):
         ver = {
             "kind": "plaintext",
             "confidence": "certain",
@@ -533,3 +533,8 @@ def _add_ipv6_destinations(col, devices: dict, by_mac: dict) -> None:
                 d.__dict__.setdefault("_transports", set()).add((port, f.proto))
                 d.bytes_in += f.bytes
                 d.packets_in += f.packets
+                # A request or query sent to the device can carry a cleartext
+                # secret of its own, such as an SNMP community string.
+                inbound_auth = {k for k in (getattr(f, "plaintext_auth", ()) or ())
+                                if k.startswith("SNMP")}
+                d.plaintext_auth |= inbound_auth

@@ -322,7 +322,9 @@ def findings_for(device) -> list[dict]:
             })
         if getattr(d, "plaintext_auth", None):
             telnet = sorted(k for k in d.plaintext_auth if k.startswith("Telnet"))
-            sent = sorted(k for k in d.plaintext_auth if not k.startswith("Telnet"))
+            snmp = sorted(k for k in d.plaintext_auth if k.startswith("SNMP"))
+            sent = sorted(k for k in d.plaintext_auth
+                          if not k.startswith(("Telnet", "SNMP")))
             if sent:
                 kinds = ", ".join(sent)
                 f.append({
@@ -336,6 +338,8 @@ def findings_for(device) -> list[dict]:
                 })
             if telnet:
                 f.append(_telnet_finding(telnet, label, remote=True))
+            if snmp:
+                f.append(_snmp_finding(snmp, label, remote=True))
         old_tls = sorted(v for v in d.tls_versions if v in OUTDATED_TLS)
         if old_tls:
             f.append({
@@ -438,7 +442,9 @@ def findings_for(device) -> list[dict]:
             kinds = ", ".join(sorted(d.plaintext_auth))
             label = ", ".join(sorted(d.domains)) or d.ip
             telnet = sorted(k for k in d.plaintext_auth if k.startswith("Telnet"))
-            sent = sorted(k for k in d.plaintext_auth if not k.startswith("Telnet"))
+            snmp = sorted(k for k in d.plaintext_auth if k.startswith("SNMP"))
+            sent = sorted(k for k in d.plaintext_auth
+                          if not k.startswith(("Telnet", "SNMP")))
             if sent:
                 sent_kinds = ", ".join(sent)
                 f.append({
@@ -452,6 +458,10 @@ def findings_for(device) -> list[dict]:
                 })
             if telnet:
                 item = _telnet_finding(telnet, label, remote=False)
+                item["evidence"]["lan"] = True
+                f.append(item)
+            if snmp:
+                item = _snmp_finding(snmp, label, remote=False)
                 item["evidence"]["lan"] = True
                 f.append(item)
     # Classic public DNS also via destination list even if org enrichment named it
@@ -626,6 +636,23 @@ def findings_for(device) -> list[dict]:
         out.append(_normalize(x))
     return out
 
+
+
+def _snmp_finding(methods: list[str], label: str, *, remote: bool) -> dict:
+    """Finding for SNMPv1/v2c community strings seen in cleartext."""
+    versions = " and ".join(m.split()[0] for m in methods)
+    where = "" if remote else " on the local network"
+    return {
+        "severity": "high",
+        "title": "SNMP community string sent without encryption",
+        "detail": f"{versions} traffic between the device and {label}{where} carried a community "
+                  "string in cleartext. In SNMPv1 and SNMPv2c the community string works as a "
+                  "password, so anyone on the same network or path can read it and reuse it "
+                  "(the value is not stored). Use SNMPv3 with authentication and privacy, or "
+                  "turn SNMP off if it is not needed.",
+        "category": "credential", "confidence": "certain",
+        "evidence": {"methods": methods},
+    }
 
 
 def _telnet_finding(methods: list[str], label: str, *, remote: bool) -> dict:

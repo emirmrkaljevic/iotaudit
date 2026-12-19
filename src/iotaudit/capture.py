@@ -495,6 +495,53 @@ def parse_telnet_prompt(text: bytes) -> str | None:
     return None
 
 
+_SNMP_PORTS = frozenset({161, 162})
+
+
+def _ber_length(data: bytes, pos: int) -> tuple[int, int] | None:
+    """(length, offset after the length bytes) of a BER length, or None."""
+    if pos >= len(data):
+        return None
+    first = data[pos]
+    if first < 0x80:
+        return first, pos + 1
+    n = first & 0x7F
+    if n == 0 or n > 4 or pos + 1 + n > len(data):
+        return None
+    return int.from_bytes(data[pos + 1:pos + 1 + n], "big"), pos + 1 + n
+
+
+def parse_snmp_community(payload: bytes, sport: int, dport: int) -> str | None:
+    """'SNMPv1 community string' or 'SNMPv2c community string' for an SNMP
+    message on UDP 161 or 162 that carries a non-empty community, or None.
+
+    SNMPv1 and SNMPv2c send the community string, which works as a password,
+    in cleartext. Only the version and whether the community is non-empty are
+    checked; the community bytes are never returned or stored. SNMPv3 has no
+    community string and is not flagged.
+    """
+    if sport not in _SNMP_PORTS and dport not in _SNMP_PORTS:
+        return None
+    if len(payload) < 6 or payload[0] != 0x30:
+        return None
+    outer = _ber_length(payload, 1)
+    if outer is None:
+        return None
+    pos = outer[1]
+    if pos + 3 > len(payload) or payload[pos] != 0x02 or payload[pos + 1] != 0x01:
+        return None
+    version = payload[pos + 2]
+    if version not in (0, 1):
+        return None
+    pos += 3
+    if pos >= len(payload) or payload[pos] != 0x04:
+        return None
+    clen = _ber_length(payload, pos + 1)
+    if clen is None or clen[0] == 0:
+        return None
+    return "SNMPv1 community string" if version == 0 else "SNMPv2c community string"
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None) -> list[str]:
     """Credential kinds carried in the clear in one TCP payload, as labels only.
@@ -762,11 +809,23 @@ class Collector:
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
-                          tls_probe=True, hello=hello, request=request, mqtt=mqtt)
+                          tls_probe=True, hello=hello, request=request, mqtt=mqtt,
+                          sport=int(l4.sport))
         # Inbound to focused device (bytes_in)
         elif self._wanted(ip.dst):
             self._account(ip.dst, ip.src, l4.sport if hasattr(l4, "sport") else l4.dport,
                           proto, len(ip), b, payload, outbound=False, tls_probe=False)
+            if payload and proto == "udp" and int(l4.dport) in _SNMP_PORTS:
+                # A query or set request sent to the device's SNMP agent carries
+                # the community string in cleartext as well.
+                community = parse_snmp_community(payload, int(l4.sport), int(l4.dport))
+                if community:
+                    peer = ip.src
+                    lan = is_private(peer) or is_broadcast_or_multicast(peer)
+                    store = self.lan_flows if lan else self.flows
+                    key = (ip.dst, peer, int(l4.sport), proto)
+                    if key in store:
+                        store[key].plaintext_auth.add(community)
 
     def _add_v6(self, pkt) -> None:
         """Account IPv6 unicast flows and ICMPv6 NDP (neighbor discovery) separately.
@@ -889,6 +948,10 @@ class Collector:
         if proto == "udp" and (dport == 443 or hello):
             f.tls = True
             f.tls_version = f.tls_version or "QUIC"
+        if proto == "udp":
+            community = parse_snmp_community(payload, sport, dport)
+            if community:
+                f.plaintext_auth.add(community)
 
     def ipv6_summary(self, device_mac: str | None) -> dict:
         """Aggregate IPv6 flows, attributing to the focused device by MAC when known."""
@@ -1106,7 +1169,8 @@ class Collector:
 
     def _account(self, device_ip, peer_ip, port, proto, nbytes, bucket, payload, *,
                  outbound: bool, tls_probe: bool, hello: bytes | None = None,
-                 request: bytes | None = None, mqtt: bytes | None = None) -> None:
+                 request: bytes | None = None, mqtt: bytes | None = None,
+                 sport: int = 0) -> None:
         from .models import Flow
 
         broadcast = is_broadcast_or_multicast(peer_ip)
@@ -1160,6 +1224,14 @@ class Collector:
             if proto == "udp" and (port == 443 or hello):
                 f.tls = True
                 f.tls_version = f.tls_version or "QUIC"
+            if proto == "udp":
+                community = parse_snmp_community(payload, sport, port)
+                if community:
+                    f.plaintext_auth.add(community)
+        elif payload and tls_probe and outbound and lan and proto == "udp":
+            community = parse_snmp_community(payload, sport, port)
+            if community:
+                f.plaintext_auth.add(community)
         elif payload and tls_probe and outbound and lan and proto == "tcp":
             # Credentials sent in the clear to a hub, broker or camera on the
             # home network are readable by anyone on that network too.
