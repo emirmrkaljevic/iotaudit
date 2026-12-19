@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from collections.abc import Iterable
 
@@ -317,6 +318,161 @@ def parse_smtp_auth(payload: bytes, dport: int) -> str | None:
     return None
 
 
+_BODY_METHODS = (b"POST ", b"PUT ", b"PATCH ")
+_BODY_CRED_KEYS = _QUERY_CRED_KEYS | {b"passphrase", b"user_password", b"login_password"}
+_MULTIPART_NAME = re.compile(rb'\bname\s*=\s*"?([^"\r\n;]*)"?', re.I)
+
+
+def _unquote_key(key: bytes) -> bytes:
+    """Lowercase form field name with percent-escapes and + decoded."""
+    key = key.strip().replace(b"+", b" ")
+    out = bytearray()
+    i = 0
+    while i < len(key):
+        if key[i] == 0x25 and i + 2 < len(key):
+            try:
+                out.append(int(key[i + 1:i + 3], 16))
+                i += 3
+                continue
+            except ValueError:
+                pass
+        out.append(key[i])
+        i += 1
+    return bytes(out).strip().lower()
+
+
+def _form_body_has_secret(body: bytes) -> bool:
+    for pair in body.split(b"&"):
+        key, eq, val = pair.partition(b"=")
+        if eq and _unquote_key(key) in _BODY_CRED_KEYS and val.strip():
+            return True
+    return False
+
+
+def _json_body_has_secret(body: bytes) -> bool:
+    try:
+        data = json.loads(body)
+    except ValueError:
+        # Cut off by a segment boundary or the snap length: fall back to a
+        # scan for "key": "non-empty" or "key": number.
+        for m in re.finditer(rb'"([^"\\]{1,40})"\s*:\s*(?:"([^"\\]*)"|(-?\d+))', body):
+            if m.group(1).strip().lower() in _BODY_CRED_KEYS and (m.group(2) or m.group(3) or b"").strip():
+                return True
+        return False
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            for k, v in item.items():
+                if isinstance(k, str) and k.strip().lower().encode() in _BODY_CRED_KEYS:
+                    if (isinstance(v, str) and v.strip()) or (isinstance(v, (int, float))
+                                                              and not isinstance(v, bool)):
+                        return True
+                if isinstance(v, (dict, list)):
+                    stack.append(v)
+        elif isinstance(item, list):
+            stack.extend(x for x in item if isinstance(x, (dict, list)))
+    return False
+
+
+def _multipart_body_has_secret(body: bytes, boundary: bytes) -> bool:
+    if not boundary:
+        return False
+    for part in body.split(b"--" + boundary):
+        head, sep, value = part.replace(b"\r\n", b"\n").partition(b"\n\n")
+        if not sep:
+            continue
+        for line in head.split(b"\n"):
+            if not line.lower().startswith(b"content-disposition:"):
+                continue
+            m = _MULTIPART_NAME.search(line)
+            if m and m.group(1).strip().lower() in _BODY_CRED_KEYS and value.strip():
+                return True
+    return False
+
+
+def _request_headers(data: bytes) -> tuple[bytes, dict[bytes, bytes], bytes] | None:
+    """(request line, headers, body) of a request whose header block is complete."""
+    for sep in (b"\r\n\r\n", b"\n\n"):
+        idx = data.find(sep)
+        if idx >= 0:
+            head, body = data[:idx], data[idx + len(sep):]
+            break
+    else:
+        return None
+    lines = head.replace(b"\r\n", b"\n").split(b"\n")
+    headers: dict[bytes, bytes] = {}
+    for line in lines[1:60]:
+        name, colon, val = line.partition(b":")
+        if colon:
+            headers.setdefault(name.strip().lower(), val.strip())
+    return lines[0], headers, body
+
+
+def http_body_expected(data: bytes) -> int | None:
+    """Bytes of body a POST/PUT/PATCH request announces, or None if unknown or not one."""
+    if not data.startswith(_BODY_METHODS):
+        return None
+    parsed = _request_headers(data)
+    if parsed is None:
+        return None
+    _line, headers, _body = parsed
+    try:
+        return int(headers.get(b"content-length", b""))
+    except ValueError:
+        return None
+
+
+def parse_http_body_creds(data: bytes) -> str | None:
+    """'HTTP form credentials' or 'HTTP JSON credentials' when a plaintext
+    POST, PUT or PATCH body carries a non-empty password or token field.
+
+    Only field names are checked; field values are never returned or stored.
+    """
+    if not data.startswith(_BODY_METHODS):
+        return None
+    parsed = _request_headers(data)
+    if parsed is None:
+        return None
+    line, headers, body = parsed
+    if line.endswith((b" RTSP/1.0", b" RTSP/2.0")) or not body:
+        return None
+    ctype = headers.get(b"content-type", b"").lower()
+    stripped = body.lstrip()
+    if b"multipart/form-data" in ctype:
+        m = re.search(rb'boundary="?([^";\s]+)', headers.get(b"content-type", b""))
+        boundary = m.group(1) if m else b""
+        return "HTTP form credentials" if _multipart_body_has_secret(body, boundary) else None
+    if b"json" in ctype or (not ctype and stripped[:1] in (b"{", b"[")):
+        return "HTTP JSON credentials" if _json_body_has_secret(stripped) else None
+    if b"x-www-form-urlencoded" in ctype or (not ctype and b"=" in body and b"\n" not in body.strip()):
+        return "HTTP form credentials" if _form_body_has_secret(body.strip()) else None
+    return None
+
+
+def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
+                         mqtt: bytes | None = None, sport: int | None = None) -> list[str]:
+    """Credential kinds carried in the clear in one TCP payload, as labels only.
+
+    Secret values are never returned. ``port`` is the destination port of the
+    payload and ``sport`` its source port.
+    """
+    kinds = []
+    auth = parse_http_auth_scheme(request or payload)
+    if auth:
+        kinds.append(auth)
+    body_auth = parse_http_body_creds(request or payload)
+    if body_auth:
+        kinds.append(body_auth)
+    mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
+    if mqtt_auth:
+        kinds.append(mqtt_auth)
+    for extra_auth in (parse_ftp_auth(payload, port), parse_smtp_auth(payload, port)):
+        if extra_auth:
+            kinds.append(extra_auth)
+    return kinds
+
+
 def mqtt_connect_header_end(payload: bytes) -> int | None:
     """Offset just past the Connect Flags byte of an MQTT CONNECT, or None.
 
@@ -417,6 +573,11 @@ DNS_TCP_MESSAGES_MAX = 64
 MQTT_PENDING_MAX = 256
 MQTT_CONNECT_HEAD_MAX = 64
 
+# A login form or JSON body can start in the TCP segment after the request
+# headers. The request is joined with its body up to this size.
+HTTP_BODY_MAX = 16384
+HTTP_BODY_PENDING_MAX = 256
+
 
 def _http_headers_done(data: bytes) -> bool:
     """True once the header block of an HTTP request has its blank line."""
@@ -468,6 +629,9 @@ class Collector:
         self._dns_tcp: dict[tuple, list] = {}
         # MQTT CONNECT packets split across TCP segments: same key -> [next seq, bytes]
         self._mqtt_pending: dict[tuple, list] = {}
+        # POST/PUT/PATCH requests whose body continues in later segments:
+        # same key -> [next seq, bytes, body bytes expected or None]
+        self._http_body_pending: dict[tuple, list] = {}
         self._quic = InitialReader()
         self._defrag = Defragmenter()
 
@@ -534,6 +698,8 @@ class Collector:
                                                 int(l4.seq), payload)
                 request = self._join_http_request(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                   int(l4.seq), payload)
+                request = self._join_http_body((ip.src, int(l4.sport), ip.dst, int(l4.dport)),
+                                               int(l4.seq), payload, request) or request
                 mqtt = self._join_mqtt_connect(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
@@ -636,6 +802,7 @@ class Collector:
         if proto == "tcp":
             hello = self._join_client_hello(src, sport, dst, dport, seq, payload)
             request = self._join_http_request(src, sport, dst, dport, seq, payload)
+            request = self._join_http_body((src, sport, dst, dport), seq, payload, request) or request
             mqtt = self._join_mqtt_connect(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
@@ -659,15 +826,7 @@ class Collector:
                 f.plaintext_http, f.http_host = True, host or f.http_host
                 if host:
                     f.names.add(host)
-            auth = parse_http_auth_scheme(request or payload)
-            if auth:
-                f.plaintext_auth.add(auth)
-            mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
-            if mqtt_auth:
-                f.plaintext_auth.add(mqtt_auth)
-            for extra_auth in (parse_ftp_auth(payload, dport), parse_smtp_auth(payload, dport)):
-                if extra_auth:
-                    f.plaintext_auth.add(extra_auth)
+            f.plaintext_auth.update(_cleartext_auth_kinds(payload, dport, request, mqtt, sport))
         if proto == "udp" and (dport == 443 or hello):
             f.tls = True
             f.tls_version = f.tls_version or "QUIC"
@@ -774,6 +933,49 @@ class Collector:
         del self._mqtt_pending[key]
         return data
 
+    def _join_http_body(self, key: tuple, seq: int, payload: bytes,
+                        request: bytes | None) -> bytes | None:
+        """Track a POST/PUT/PATCH request whose body is not fully in yet.
+
+        Returns the request joined with later body segments once the body is
+        complete (by Content-Length) or the size limit is reached, else None.
+        Only in-order segments are joined; a gap drops the attempt.
+        """
+        pending = self._http_body_pending.get(key)
+        if pending is None:
+            data = request or payload
+            if not data.startswith(_BODY_METHODS) or _request_headers(data) is None:
+                return None
+            expected = http_body_expected(data)
+            body = _request_headers(data)[2]
+            chunked = b"chunked" in data[:len(data) - len(body)].lower()
+            if expected is not None and len(body) >= expected:
+                return None
+            if expected is None and not chunked:
+                return None
+            if expected == 0:
+                return None
+            if len(self._http_body_pending) >= HTTP_BODY_PENDING_MAX:
+                self._http_body_pending.pop(next(iter(self._http_body_pending)))
+            self._http_body_pending[key] = [(seq + len(payload)) & 0xFFFFFFFF, data, expected]
+            return None
+        next_seq, data, expected = pending
+        ahead = (seq - next_seq) & 0xFFFFFFFF
+        if ahead:
+            if ahead < 0x80000000:
+                del self._http_body_pending[key]
+            return None
+        data = data + payload
+        body = _request_headers(data)[2]
+        done = (expected is not None and len(body) >= expected) or len(data) >= HTTP_BODY_MAX
+        if not done and expected is None and payload.rstrip().endswith(b"0"):
+            done = body.replace(b"\r\n", b"\n").rstrip().endswith(b"\n0")
+        if not done:
+            pending[0], pending[1] = (seq + len(payload)) & 0xFFFFFFFF, data
+            return None
+        del self._http_body_pending[key]
+        return data
+
     def _join_http_request(self, src: str, sport: int, dst: str, dport: int, seq: int,
                            payload: bytes) -> bytes | None:
         """Return a plaintext HTTP request once its header block is complete, else None.
@@ -856,30 +1058,14 @@ class Collector:
                 if host:
                     f.names.add(host)
             if proto == "tcp":
-                auth = parse_http_auth_scheme(request or payload)
-                if auth:
-                    f.plaintext_auth.add(auth)
-                mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
-                if mqtt_auth:
-                    f.plaintext_auth.add(mqtt_auth)
-                for extra_auth in (parse_ftp_auth(payload, port), parse_smtp_auth(payload, port)):
-                    if extra_auth:
-                        f.plaintext_auth.add(extra_auth)
+                f.plaintext_auth.update(_cleartext_auth_kinds(payload, port, request, mqtt))
             if proto == "udp" and (port == 443 or hello):
                 f.tls = True
                 f.tls_version = f.tls_version or "QUIC"
         elif payload and tls_probe and outbound and lan and proto == "tcp":
             # Credentials sent in the clear to a hub, broker or camera on the
             # home network are readable by anyone on that network too.
-            auth = parse_http_auth_scheme(request or payload)
-            if auth:
-                f.plaintext_auth.add(auth)
-            mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
-            if mqtt_auth:
-                f.plaintext_auth.add(mqtt_auth)
-            for extra_auth in (parse_ftp_auth(payload, port), parse_smtp_auth(payload, port)):
-                if extra_auth:
-                    f.plaintext_auth.add(extra_auth)
+            f.plaintext_auth.update(_cleartext_auth_kinds(payload, port, request, mqtt))
 
     def _dns(self, dns, ip) -> None:
         if dns.qr == 0 and dns.qd:
