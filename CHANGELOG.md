@@ -3,6 +3,19 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.48] - 2026-12-19
+
+### Added
+
+- Plaintext credentials sent to hubs, brokers and cameras on the local network (including over IPv6 link-local) are now flagged as high-severity credential findings without storing secret values.
+- Plaintext RTSP logins (Authorization headers, user:password@ URLs, and RTSP/2.0), HTTP/RTSP query-string password and token parameters, FTP PASS logins, and SMTP AUTH PLAIN/LOGIN are detected without storing any secret values.
+- MQTT CONNECT packets split across TCP segments are reassembled before checking username and password flags.
+- `iotaudit diff` now tracks newly added and resolved plaintext credential exposures as security-relevant changes.
+
+### Fixed
+
+- `iotaudit redact` now redacts CGNAT addresses (100.64.0.0/10), strips IPv6 zone IDs (such as `%wlan0`), normalizes IPv6 address spellings to one placeholder, and replaces longer local hostnames before shorter prefixes.
+
 ## [0.1.47] - 2026-12-18
 
 ### Added
