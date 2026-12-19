@@ -89,6 +89,13 @@ def _apply_flow(d: Destination, f) -> None:
             "readable_fraction": 1.0,
             "detail": "Plaintext MQTT CONNECT observed.",
         }
+    elif any(k.startswith(("FTP", "SMTP", "RTSP")) for k in (getattr(f, "plaintext_auth", ()) or ())):
+        ver = {
+            "kind": "plaintext",
+            "confidence": "certain",
+            "readable_fraction": 1.0,
+            "detail": "Plaintext protocol credentials observed.",
+        }
     elif f.proto == "udp" and f.dport == 123 and ntp_verdict(f.payload_samples):
         ver = ntp_verdict(f.payload_samples)
     elif f.dport == 3478:

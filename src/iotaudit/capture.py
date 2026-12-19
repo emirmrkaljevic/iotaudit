@@ -270,6 +270,53 @@ def parse_mqtt_connect_creds(payload: bytes) -> str | None:
     return None
 
 
+_FTP_PORTS = frozenset({21, 2121})
+_SMTP_PORTS = frozenset({25, 587, 2525})
+
+
+def parse_ftp_auth(payload: bytes, dport: int) -> str | None:
+    """Return 'FTP password' when a plaintext FTP PASS command is seen.
+
+    Never reads or stores the password value. Requires either a standard FTP
+    port (21, 2121) or both USER and PASS commands in the same payload.
+    """
+    if not payload or b"\x00" in payload[:128]:
+        return None
+    lines = payload.split(b"\n", 10)[:10]
+    saw_user = False
+    saw_pass = False
+    for raw in lines:
+        line = raw.rstrip(b"\r")
+        if len(line) < 5:
+            continue
+        head = line[:5].lower()
+        if head == b"user " and line[5:].strip():
+            saw_user = True
+        elif head == b"pass " and line[5:].strip():
+            saw_pass = True
+    if saw_pass and (dport in _FTP_PORTS or saw_user):
+        return "FTP password"
+    return None
+
+
+def parse_smtp_auth(payload: bytes, dport: int) -> str | None:
+    """Return the SMTP AUTH mechanism seen in plaintext, or None.
+
+    Checks only the command verb and mechanism name (PLAIN or LOGIN) on
+    cleartext SMTP ports (25, 587, 2525) and never reads or stores secrets.
+    """
+    if dport not in _SMTP_PORTS or not payload or b"\x00" in payload[:128]:
+        return None
+    for raw in payload.split(b"\n", 10)[:10]:
+        line = raw.rstrip(b"\r").strip()
+        low = line.lower()
+        if low == b"auth plain" or low.startswith(b"auth plain "):
+            return "SMTP AUTH PLAIN"
+        if low == b"auth login" or low.startswith(b"auth login "):
+            return "SMTP AUTH LOGIN"
+    return None
+
+
 def mqtt_connect_header_end(payload: bytes) -> int | None:
     """Offset just past the Connect Flags byte of an MQTT CONNECT, or None.
 
@@ -618,6 +665,9 @@ class Collector:
             mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
             if mqtt_auth:
                 f.plaintext_auth.add(mqtt_auth)
+            for extra_auth in (parse_ftp_auth(payload, dport), parse_smtp_auth(payload, dport)):
+                if extra_auth:
+                    f.plaintext_auth.add(extra_auth)
         if proto == "udp" and (dport == 443 or hello):
             f.tls = True
             f.tls_version = f.tls_version or "QUIC"
@@ -812,6 +862,9 @@ class Collector:
                 mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
                 if mqtt_auth:
                     f.plaintext_auth.add(mqtt_auth)
+                for extra_auth in (parse_ftp_auth(payload, port), parse_smtp_auth(payload, port)):
+                    if extra_auth:
+                        f.plaintext_auth.add(extra_auth)
             if proto == "udp" and (port == 443 or hello):
                 f.tls = True
                 f.tls_version = f.tls_version or "QUIC"
@@ -824,6 +877,9 @@ class Collector:
             mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
             if mqtt_auth:
                 f.plaintext_auth.add(mqtt_auth)
+            for extra_auth in (parse_ftp_auth(payload, port), parse_smtp_auth(payload, port)):
+                if extra_auth:
+                    f.plaintext_auth.add(extra_auth)
 
     def _dns(self, dns, ip) -> None:
         if dns.qr == 0 and dns.qd:
