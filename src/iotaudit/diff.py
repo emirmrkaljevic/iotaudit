@@ -37,6 +37,7 @@ _REASON_ORDER = (
     "new_port",
     "grade_worse",
     "new_unencrypted",
+    "new_plaintext_auth",
     "new_upnp",
 )
 _UPNP_TITLE = re.compile(r"Port\s+(\d+)\s*/\s*([A-Za-z0-9]+)\s+forwarded", re.IGNORECASE)
@@ -268,6 +269,14 @@ def _change_lines(device: dict) -> list[str]:
         lines, "Newly unencrypted traffic", "Newly unencrypted traffic",
         [_unencrypted_text(row) for row in device["new_unencrypted"]],
     )
+    _add(
+        lines, "New plaintext credential exposure", "New plaintext credential exposures",
+        device["new_plaintext_auth"],
+    )
+    _add(
+        lines, "Plaintext credential exposure gone", "Plaintext credential exposures gone",
+        device["gone_plaintext_auth"],
+    )
     _add(lines, "New UPnP forward", "New UPnP forwards", [_upnp_text(row) for row in device["new_upnp"]])
     _add(
         lines, "UPnP forward closed", "UPnP forwards closed",
@@ -383,6 +392,7 @@ def _compare_pair(
     old_countries, new_countries = _countries(old), _countries(new)
     old_port_map, new_port_map = _port_map(old), _port_map(new)
     old_plain, new_plain = _unencrypted(old), _unencrypted(new)
+    old_auth, new_auth = _plaintext_auth(old), _plaintext_auth(new)
     old_forwards, new_forwards = _forwards(old, old_upnp), _forwards(new, new_upnp)
     grade = _grade_change(old, new)
     verdict = _verdict_change(old, new)
@@ -397,6 +407,8 @@ def _compare_pair(
     added_ports = [new_port_map[key] for key in sorted(set(new_port_map) - set(old_port_map))]
     removed_ports = [old_port_map[key] for key in sorted(set(old_port_map) - set(new_port_map))]
     added_plain = [new_plain[ip] for ip in sorted(set(new_plain) - set(old_plain))]
+    added_auth = sorted(new_auth - old_auth)
+    removed_auth = sorted(old_auth - new_auth)
     added_upnp = [new_forwards[key] for key in sorted(set(new_forwards) - set(old_forwards))]
     removed_upnp = [old_forwards[key] for key in sorted(set(old_forwards) - set(new_forwards))]
 
@@ -407,11 +419,12 @@ def _compare_pair(
         new_ports=added_ports,
         grade_worse=grade["worsened"],
         new_unencrypted=added_plain,
+        new_plaintext_auth=added_auth,
         new_upnp=added_upnp,
     )
     changed = bool(
         reasons or removed_domains or removed_ips or removed_countries or removed_ports
-        or removed_upnp or grade["changed"] or verdict["changed"] or (old_ip != new_ip)
+        or removed_auth or removed_upnp or grade["changed"] or verdict["changed"] or (old_ip != new_ip)
     )
     return _record(
         status="changed" if changed else "unchanged",
@@ -431,6 +444,8 @@ def _compare_pair(
         added_ports=added_ports,
         removed_ports=removed_ports,
         added_plain=added_plain,
+        added_auth=added_auth,
+        removed_auth=removed_auth,
         added_upnp=added_upnp,
         removed_upnp=removed_upnp,
         reasons=reasons,
@@ -482,6 +497,8 @@ def _record(
     added_ports: list[dict],
     removed_ports: list[dict],
     added_plain: list[dict],
+    added_auth: list[str],
+    removed_auth: list[str],
     added_upnp: list[dict],
     removed_upnp: list[dict],
     reasons: list[str],
@@ -507,6 +524,8 @@ def _record(
         "new_ports": added_ports,
         "closed_ports": removed_ports,
         "new_unencrypted": added_plain,
+        "new_plaintext_auth": added_auth,
+        "gone_plaintext_auth": removed_auth,
         "new_upnp": added_upnp,
         "closed_upnp": removed_upnp,
         "security_relevant": bool(reasons),
@@ -522,6 +541,7 @@ def _reasons(
     new_ports: list[dict],
     grade_worse: bool,
     new_unencrypted: list[dict],
+    new_plaintext_auth: list[str],
     new_upnp: list[dict],
 ) -> list[str]:
     present = {
@@ -531,6 +551,7 @@ def _reasons(
         "new_port": bool(new_ports),
         "grade_worse": grade_worse,
         "new_unencrypted": bool(new_unencrypted),
+        "new_plaintext_auth": bool(new_plaintext_auth),
         "new_upnp": bool(new_upnp),
     }
     return [reason for reason in _REASON_ORDER if present.get(reason)]
@@ -701,6 +722,26 @@ def _unencrypted(device: dict) -> dict[str, dict]:
         kind = dest.get("encryption_kind") or "plaintext"
         found[ip] = {"ip": ip, "domains": domains, "ports": ports, "encryption_kind": kind}
     return found
+
+
+def _plaintext_auth(device: dict) -> set[str]:
+    methods: set[str] = set()
+    for finding in device.get("findings") or []:
+        if not isinstance(finding, dict) or finding.get("category") != "credential":
+            continue
+        evidence = finding.get("evidence")
+        if isinstance(evidence, dict):
+            for method in evidence.get("methods") or []:
+                if isinstance(method, str) and method.strip():
+                    methods.add(method.strip())
+    for key in ("destinations", "lan_peers"):
+        for dest in device.get(key) or []:
+            if not isinstance(dest, dict):
+                continue
+            for method in dest.get("plaintext_auth") or []:
+                if isinstance(method, str) and method.strip():
+                    methods.add(method.strip())
+    return methods
 
 
 def _is_unencrypted(dest: dict) -> bool:
