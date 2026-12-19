@@ -108,3 +108,33 @@ def test_rtsp_without_login_is_not_flagged():
     _send(col, b"PLAY rtsp://cam.example/live RTSP/1.0\r\nCSeq: 4\r\nSession: 1\r\n\r\n", seq=200)
     dev = build_devices(col, None)[0]
     assert _creds(dev) == []
+def test_query_string_credentials_in_http_and_rtsp():
+    assert parse_http_auth_scheme(
+        b"GET /cgi-bin/snapshot.cgi?user=admin&pwd=camsecret HTTP/1.1\r\nHost: cam.example\r\n\r\n"
+    ) == "HTTP query credentials"
+    assert parse_http_auth_scheme(
+        b"DESCRIBE rtsp://cam.example/stream?password=camsecret RTSP/2.0\r\nCSeq: 1\r\n\r\n"
+    ) == "RTSP query credentials"
+    assert parse_http_auth_scheme(
+        b"GET /api/status?api_key=tok123 HTTP/1.1\r\nHost: api.example\r\n\r\n"
+    ) == "HTTP query credentials"
+    # Empty value or unrelated query param is not flagged.
+    assert parse_http_auth_scheme(
+        b"GET /cgi-bin/snapshot.cgi?user=admin&pwd= HTTP/1.1\r\nHost: cam.example\r\n\r\n"
+    ) is None
+    assert parse_http_auth_scheme(
+        b"GET /api/status?channel=1&quality=high HTTP/1.1\r\nHost: cam.example\r\n\r\n"
+    ) is None
+
+
+def test_http_query_password_is_flagged_without_storing_secret():
+    secret = "snapshot-query-secret-99"
+    req = f"GET /cgi-bin/snapshot.cgi?user=admin&pwd={secret} HTTP/1.1\r\nHost: cam.example\r\n\r\n".encode()
+    col = Collector({DEV})
+    _send(col, req, dport=80)
+    dev = build_devices(col, None)[0]
+    creds = _creds(dev)
+    assert len(creds) == 1
+    assert "HTTP query credentials" in creds[0]["detail"]
+    html = render_html([to_dict(dev)])
+    assert secret not in html

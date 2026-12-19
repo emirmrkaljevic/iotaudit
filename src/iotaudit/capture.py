@@ -135,6 +135,19 @@ _HTTP_AUTH_SCHEMES = {
 }
 
 
+_QUERY_CRED_KEYS = frozenset({
+    b"password",
+    b"passwd",
+    b"pwd",
+    b"pass",
+    b"api_key",
+    b"apikey",
+    b"access_token",
+    b"auth_token",
+    b"secret",
+})
+
+
 def _request_url_userinfo(payload: bytes) -> bool:
     """True when the request line carries user:password@ in an absolute URL."""
     first = payload.split(b"\n", 1)[0].rstrip(b"\r")
@@ -150,18 +163,38 @@ def _request_url_userinfo(payload: bytes) -> bool:
     return bool(at) and b":" in userinfo and bool(userinfo.split(b":", 1)[1])
 
 
+def _request_url_query_secret(payload: bytes) -> bool:
+    """True when the request URL query string carries a non-empty secret param."""
+    first = payload.split(b"\n", 1)[0].rstrip(b"\r")
+    parts = first.split(b" ")
+    if len(parts) < 3:
+        return False
+    target = parts[1]
+    _path, qmark, query = target.partition(b"?")
+    if not qmark or not query:
+        return False
+    query = query.split(b"#", 1)[0]
+    for pair in query.split(b"&"):
+        key, eq, val = pair.partition(b"=")
+        if eq and key.lower() in _QUERY_CRED_KEYS and val.strip():
+            return True
+    return False
+
+
 def parse_http_auth_scheme(payload: bytes) -> str | None:
     """Auth scheme of an unencrypted HTTP or RTSP request, or None.
 
-    Returns only the scheme name (such as "HTTP Basic", "RTSP Digest" or
-    "RTSP URL credentials") and never returns or stores the credential value
-    itself. When a request has both an Authorization header and a password in
-    the URL, the header scheme is returned.
+    Returns only the scheme name (such as "HTTP Basic", "RTSP Digest",
+    "RTSP URL credentials", or "HTTP query credentials") and never returns or
+    stores the credential value itself. When a request has both an
+    Authorization header and a password in the URL, the header scheme is
+    returned.
     """
     if not payload.startswith(REQUEST_METHODS):
         return None
     lines = payload.split(b"\n")
-    rtsp = lines[0].rstrip(b"\r").endswith(b" RTSP/1.0")
+    first = lines[0].rstrip(b"\r")
+    rtsp = first.endswith(b" RTSP/1.0") or first.endswith(b" RTSP/2.0")
     prefix = "RTSP" if rtsp else "HTTP"
     if not payload.endswith(b"\n"):
         lines = lines[:-1]
@@ -184,8 +217,11 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
             return f"{prefix} Authorization"
         return prefix + label[4:]
     # The request line is complete once any line break follows it.
-    if b"\n" in payload and _request_url_userinfo(payload):
-        return f"{prefix} URL credentials"
+    if b"\n" in payload:
+        if _request_url_userinfo(payload):
+            return f"{prefix} URL credentials"
+        if _request_url_query_secret(payload):
+            return f"{prefix} query credentials"
     return None
 
 
