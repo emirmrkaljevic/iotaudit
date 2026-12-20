@@ -330,6 +330,24 @@ def parse_smtp_auth(payload: bytes, dport: int) -> str | None:
 _BODY_METHODS = (b"POST ", b"PUT ", b"PATCH ")
 _BODY_CRED_KEYS = _QUERY_CRED_KEYS | {b"passphrase", b"user_password", b"login_password"}
 _MULTIPART_NAME = re.compile(rb'\bname\s*=\s*"?([^"\r\n;]*)"?', re.I)
+_XML_CRED_ELEMENT = re.compile(
+    rb"<(?:[A-Za-z0-9_-]+:)?([A-Za-z0-9_-]+)\b([^>]*)>([^<]+)</(?:[A-Za-z0-9_-]+:)?\1\s*>",
+    re.I,
+)
+
+
+def _xml_body_has_secret(body: bytes) -> bool:
+    for m in _XML_CRED_ELEMENT.finditer(body):
+        tag = m.group(1).strip().lower()
+        if tag not in _BODY_CRED_KEYS:
+            continue
+        attrs = m.group(2).lower()
+        # OASIS WS-Security PasswordDigest sends a SHA-1 digest rather than plaintext.
+        if b"passworddigest" in attrs:
+            continue
+        if m.group(3).strip():
+            return True
+    return False
 
 
 def _unquote_key(key: bytes) -> bytes:
@@ -456,6 +474,8 @@ def parse_http_body_creds(data: bytes) -> str | None:
         return "HTTP JSON credentials" if _json_body_has_secret(stripped) else None
     if b"x-www-form-urlencoded" in ctype or (not ctype and b"=" in body and b"\n" not in body.strip()):
         return "HTTP form credentials" if _form_body_has_secret(body.strip()) else None
+    if b"xml" in ctype or b"soap" in ctype or (not ctype and stripped.startswith(b"<")):
+        return "HTTP XML credentials" if _xml_body_has_secret(stripped) else None
     return None
 
 
