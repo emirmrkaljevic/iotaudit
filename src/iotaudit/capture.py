@@ -136,6 +136,9 @@ _HTTP_AUTH_SCHEMES = {
 }
 
 
+_HTTP_TOKEN_HEADERS = frozenset({
+    b"x-api-key", b"api-key", b"x-auth-token", b"x-access-token", b"x-token",
+})
 _QUERY_CRED_KEYS = frozenset({
     b"password",
     b"passwd",
@@ -199,6 +202,7 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
     prefix = "RTSP" if rtsp else "HTTP"
     if not payload.endswith(b"\n"):
         lines = lines[:-1]
+    token_header = False
     for line in lines[1:40]:
         line = line.rstrip(b"\r")
         if not line:
@@ -209,6 +213,9 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
         elif low.startswith(b"proxy-authorization:"):
             val = line[20:].strip()
         else:
+            name, colon, val = line.partition(b":")
+            if colon and name.strip().lower() in _HTTP_TOKEN_HEADERS and val.strip():
+                token_header = True
             continue
         if not val:
             continue
@@ -217,6 +224,8 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
         if label is None:
             return f"{prefix} Authorization"
         return prefix + label[4:]
+    if token_header:
+        return f"{prefix} API key header"
     # The request line is complete once any line break follows it.
     if b"\n" in payload:
         if _request_url_userinfo(payload):
