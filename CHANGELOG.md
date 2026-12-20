@@ -3,6 +3,16 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.49] - 2026-12-20
+
+### Added
+
+- Plaintext HTTP POST, PUT and PATCH bodies (URL-encoded forms, multipart forms, JSON, and XML or SOAP/ONVIF payloads) are now checked for non-empty password, token and API key fields, including split TCP segments, without storing secret values (WS-Security PasswordDigest elements are skipped).
+- Plaintext HTTP and RTSP API key and token headers (X-API-Key, Api-Key, X-Auth-Token, X-Access-Token, X-Token) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing values.
+- Telnet login and password prompts sent by a device's own Telnet server (ports 23 and 2323, after stripping IAC option negotiation) are now flagged as a high-severity finding over IPv4 and IPv6.
+- SNMPv1 and SNMPv2c cleartext community strings on UDP ports 161 and 162 (requests, replies and traps) are now flagged as a high-severity finding without storing community bytes (SNMPv3 is not flagged).
+- Plaintext POP3 PASS (port 110) and IMAP LOGIN or AUTHENTICATE PLAIN (port 143) logins are now flagged as high-severity credential findings over IPv4 and IPv6 without storing values.
+
 ## [0.1.48] - 2026-12-19
 
 ### Added

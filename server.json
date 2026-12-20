@@ -7,12 +7,12 @@
     "url": "https://github.com/emirmrkaljevic/iotaudit",
     "source": "github"
   },
-  "version": "0.1.48",
+  "version": "0.1.49",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "iotaudit",
-      "version": "0.1.48",
+      "version": "0.1.49",
       "transport": {
         "type": "stdio"
       },
