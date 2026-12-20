@@ -306,6 +306,9 @@ def parse_ftp_auth(payload: bytes, dport: int) -> str | None:
             saw_user = True
         elif head == b"pass " and line[5:].strip():
             saw_pass = True
+    if dport in _POP3_PORTS:
+        # POP3 uses the same USER and PASS verbs; a POP3 login is not FTP.
+        return None
     if saw_pass and (dport in _FTP_PORTS or saw_user):
         return "FTP password"
     return None
