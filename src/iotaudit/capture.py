@@ -282,6 +282,8 @@ def parse_mqtt_connect_creds(payload: bytes) -> str | None:
 
 _FTP_PORTS = frozenset({21, 2121})
 _SMTP_PORTS = frozenset({25, 587, 2525})
+_POP3_PORTS = frozenset({110})
+_IMAP_PORTS = frozenset({143})
 
 
 def parse_ftp_auth(payload: bytes, dport: int) -> str | None:
@@ -324,6 +326,41 @@ def parse_smtp_auth(payload: bytes, dport: int) -> str | None:
             return "SMTP AUTH PLAIN"
         if low == b"auth login" or low.startswith(b"auth login "):
             return "SMTP AUTH LOGIN"
+    return None
+
+
+def parse_pop3_auth(payload: bytes, dport: int) -> str | None:
+    """Return 'POP3 password' when a plaintext POP3 PASS command is seen.
+
+    Checks only the command verb on port 110 (or USER+PASS together on any
+    port) and never reads or stores the password value.
+    """
+    if dport not in _POP3_PORTS or not payload or b"\x00" in payload[:128]:
+        return None
+    for raw in payload.split(b"\n", 10)[:10]:
+        line = raw.rstrip(b"\r")
+        if len(line) >= 5 and line[:5].lower() == b"pass " and line[5:].strip():
+            return "POP3 password"
+    return None
+
+
+def parse_imap_auth(payload: bytes, dport: int) -> str | None:
+    """Return the plaintext IMAP login method seen on port 143, or None.
+
+    Checks only the command verb (LOGIN or AUTHENTICATE PLAIN) after the
+    client tag and never reads or stores credentials.
+    """
+    if dport not in _IMAP_PORTS or not payload or b"\x00" in payload[:128]:
+        return None
+    for raw in payload.split(b"\n", 10)[:10]:
+        parts = raw.rstrip(b"\r").strip().split(None, 3)
+        if len(parts) < 3:
+            continue
+        cmd = parts[1].lower()
+        if cmd == b"login" and len(parts) >= 4 and parts[2] and parts[3]:
+            return "IMAP LOGIN"
+        if cmd == b"authenticate" and parts[2].lower() == b"plain":
+            return "IMAP AUTHENTICATE PLAIN"
     return None
 
 
@@ -588,7 +625,12 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
     mqtt_auth = parse_mqtt_connect_creds(mqtt or payload)
     if mqtt_auth:
         kinds.append(mqtt_auth)
-    for extra_auth in (parse_ftp_auth(payload, port), parse_smtp_auth(payload, port)):
+    for extra_auth in (
+        parse_ftp_auth(payload, port),
+        parse_smtp_auth(payload, port),
+        parse_pop3_auth(payload, port),
+        parse_imap_auth(payload, port),
+    ):
         if extra_auth:
             kinds.append(extra_auth)
     return kinds
