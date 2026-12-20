@@ -487,6 +487,40 @@ def http_body_expected(data: bytes) -> int | None:
         return None
 
 
+def _decode_chunked(body: bytes) -> bytes:
+    """Body of a chunked transfer with the chunk framing removed (RFC 9112).
+
+    Stops at the last complete chunk when the body is cut off by a segment
+    boundary or the capture snap length. Returns the body unchanged when it
+    does not start with a valid chunk size.
+    """
+    out = bytearray()
+    pos = 0
+    while pos < len(body):
+        end = body.find(b"\n", pos)
+        if end < 0:
+            return body if not out else bytes(out)
+        size_text = body[pos:end].split(b";", 1)[0].strip()
+        try:
+            size = int(size_text, 16) if size_text else -1
+        except ValueError:
+            size = -1
+        if size < 0:
+            return body if not out else bytes(out)
+        if size == 0:
+            break
+        start = end + 1
+        out += body[start:start + size]
+        if start + size >= len(body):
+            break
+        pos = start + size
+        if body[pos:pos + 2] == b"\r\n":
+            pos += 2
+        elif body[pos:pos + 1] == b"\n":
+            pos += 1
+    return bytes(out)
+
+
 def parse_http_body_creds(data: bytes) -> str | None:
     """'HTTP form credentials' or 'HTTP JSON credentials' when a plaintext
     POST, PUT or PATCH body carries a non-empty password or token field.
@@ -501,6 +535,10 @@ def parse_http_body_creds(data: bytes) -> str | None:
     line, headers, body = parsed
     if line.endswith((b" RTSP/1.0", b" RTSP/2.0")) or not body:
         return None
+    if b"chunked" in headers.get(b"transfer-encoding", b"").lower():
+        # The first chunk size sits in front of the first field, so a form
+        # whose first field is the password was missed without decoding.
+        body = _decode_chunked(body)
     ctype = headers.get(b"content-type", b"").lower()
     stripped = body.lstrip()
     if b"multipart/form-data" in ctype:
