@@ -897,6 +897,9 @@ class Collector:
                     key = (ip.dst, peer, int(l4.sport), proto)
                     if key in store:
                         store[key].plaintext_auth.add(community)
+            if payload and proto == "tcp":
+                self._note_inbound_auth(ip.dst, ip.src, int(l4.sport), int(l4.dport),
+                                        int(l4.seq), payload)
 
     def _add_v6(self, pkt) -> None:
         """Account IPv6 unicast flows and ICMPv6 NDP (neighbor discovery) separately.
@@ -1207,6 +1210,30 @@ class Collector:
         f = store.get(key) or Flow(device, client, cport, "tcp", lan=lan)
         store[key] = f
         f.plaintext_auth.add(kind)
+
+    def _note_inbound_auth(self, device: str, peer: str, peer_port: int, device_port: int,
+                           seq: int, payload: bytes) -> None:
+        """Record credential kinds a peer sent in the clear to the device.
+
+        A phone or PC that logs in to the device's own web page, RTSP stream,
+        FTP server or MQTT broker sends the login over the same network, so it
+        is readable there too. Requests split over TCP segments are joined as
+        they are for traffic the device sends. The kinds are kept apart from
+        the credentials the device itself sends. Only labels are stored.
+        """
+        request = self._join_http_request(peer, peer_port, device, device_port, seq, payload)
+        request = self._join_http_body((peer, peer_port, device, device_port), seq, payload,
+                                       request) or request
+        mqtt = self._join_mqtt_connect(peer, peer_port, device, device_port, seq, payload)
+        kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port)
+        if not kinds:
+            return
+        lan = is_private(peer) or is_broadcast_or_multicast(peer)
+        store = self.lan_flows if lan else self.flows
+        key = (device, peer, peer_port, "tcp")
+        f = store.get(key) or Flow(device, peer, peer_port, "tcp", lan=lan)
+        store[key] = f
+        f.plaintext_auth_in.update(kinds)
 
     def _join_http_request(self, src: str, sport: int, dst: str, dport: int, seq: int,
                            payload: bytes) -> bytes | None:

@@ -59,6 +59,7 @@ def _apply_flow(d: Destination, f) -> None:
         d.ech = True
         d.ech_names |= {n for n in map(host_name, f.ech_names) if n}
     d.plaintext_auth |= set(getattr(f, "plaintext_auth", ()) or ())
+    d.plaintext_auth_in |= set(getattr(f, "plaintext_auth_in", ()) or ())
     for k, v in (f.series or {}).items():
         d.series[k] = d.series.get(k, 0) + v
     d.__dict__.setdefault("_transports", set()).add((f.dport, f.proto))
@@ -541,3 +542,8 @@ def _add_ipv6_destinations(col, devices: dict, by_mac: dict) -> None:
                 inbound_auth = {k for k in (getattr(f, "plaintext_auth", ()) or ())
                                 if k.startswith("SNMP")}
                 d.plaintext_auth |= inbound_auth
+                # Other credentials in a request sent to the device (a login to
+                # its web page, RTSP stream or FTP server) are kept apart from
+                # the credentials the device sends.
+                d.plaintext_auth_in |= {k for k in (getattr(f, "plaintext_auth", ()) or ())
+                                        if not k.startswith(("SNMP", "Telnet"))}

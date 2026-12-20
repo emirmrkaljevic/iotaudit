@@ -340,6 +340,8 @@ def findings_for(device) -> list[dict]:
                 f.append(_telnet_finding(telnet, label, remote=True))
             if snmp:
                 f.append(_snmp_finding(snmp, label, remote=True))
+        if getattr(d, "plaintext_auth_in", None):
+            f.append(_received_finding(d.plaintext_auth_in, label, lan=False))
         old_tls = sorted(v for v in d.tls_versions if v in OUTDATED_TLS)
         if old_tls:
             f.append({
@@ -464,6 +466,10 @@ def findings_for(device) -> list[dict]:
                 item = _snmp_finding(snmp, label, remote=False)
                 item["evidence"]["lan"] = True
                 f.append(item)
+    for d in device.lan_peers.values():
+        if getattr(d, "plaintext_auth_in", None):
+            label = ", ".join(sorted(d.domains)) or d.ip
+            f.append(_received_finding(d.plaintext_auth_in, label, lan=True))
     # Classic public DNS also via destination list even if org enrichment named it
     for d in dests:
         if dest_uses_classic_dns(d) and not any(x["title"].startswith("Hardcoded") for x in f):
@@ -652,6 +658,24 @@ def _snmp_finding(methods: list[str], label: str, *, remote: bool) -> dict:
                   "turn SNMP off if it is not needed.",
         "category": "credential", "confidence": "certain",
         "evidence": {"methods": methods},
+    }
+
+
+def _received_finding(kinds: set[str], label: str, *, lan: bool) -> dict:
+    """Finding for credentials a peer sent in the clear to the device itself."""
+    methods = sorted(kinds)
+    listed = ", ".join(methods)
+    if not all(m.endswith("credentials") for m in methods):
+        listed += " credentials"
+    where = " on the local network" if lan else ""
+    return {
+        "severity": "high",
+        "title": "Credentials received unencrypted",
+        "detail": f"{label}{where} sent {listed} without encryption to the device. "
+                  "Anyone on the same network or path can read them and reuse them to log "
+                  "in to the device (credential values are not stored).",
+        "category": "credential", "confidence": "certain",
+        "evidence": {"methods": methods, "direction": "to_device", **({"lan": True} if lan else {})},
     }
 
 

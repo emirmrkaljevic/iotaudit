@@ -32,6 +32,7 @@ class Flow:
     ech: bool = False  # a ClientHello carried the Encrypted Client Hello extension
     ech_names: set = field(default_factory=set)  # server names seen in those hellos (outer names)
     plaintext_auth: set = field(default_factory=set)  # auth kinds seen in the clear (never secrets)
+    plaintext_auth_in: set = field(default_factory=set)  # auth kinds a peer sent to the device in the clear
     lan: bool = False  # destination is private LAN
     series: dict = field(default_factory=dict)  # epoch_bucket -> bytes
     payload_samples: list = field(default_factory=list)  # up to a few chunks for entropy
@@ -86,6 +87,7 @@ class Destination:
     ech: bool = False  # a ClientHello to this address carried the ECH extension
     ech_names: set[str] = field(default_factory=set)  # names seen in those hellos, possibly outer names
     plaintext_auth: set[str] = field(default_factory=set)  # auth kinds seen in the clear (never secrets)
+    plaintext_auth_in: set[str] = field(default_factory=set)  # auth kinds a peer sent to the device in the clear
     first_seen: float | None = None
     last_seen: float | None = None
 
