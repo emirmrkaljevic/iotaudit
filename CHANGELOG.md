@@ -3,6 +3,20 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.50] - 2026-12-21
+
+### Added
+
+- Plaintext HTTP requests carrying non-empty session or auth cookies (such as PHPSESSID, JSESSIONID, WebSession, sessionid or auth_token) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing cookie values.
+- Plaintext SIP requests over UDP and TCP carrying Authorization or Proxy-Authorization headers (smart doorbells, intercoms and VoIP phones) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing usernames, nonces or response hashes.
+- Plaintext Redis AUTH commands on TCP port 6379 (RESP array and inline forms, including Redis 6 ACL user/password logins) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing secret values.
+- Plaintext credentials that other hosts send to the device itself are now flagged as well.
+
+### Fixed
+
+- Chunked HTTP request bodies are now decoded before checking form fields for plaintext passwords.
+- Plaintext POP3 logins on port 110 are no longer misreported as FTP passwords.
+
 ## [0.1.49] - 2026-12-20
 
 ### Added
