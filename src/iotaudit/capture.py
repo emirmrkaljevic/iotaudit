@@ -696,6 +696,61 @@ def parse_snmp_community(payload: bytes, sport: int, dport: int) -> str | None:
     return "SNMPv1 community string" if version == 0 else "SNMPv2c community string"
 
 
+
+_SIP_METHODS = (
+    b"REGISTER ",
+    b"INVITE ",
+    b"ACK ",
+    b"BYE ",
+    b"CANCEL ",
+    b"OPTIONS ",
+    b"SUBSCRIBE ",
+    b"NOTIFY ",
+    b"MESSAGE ",
+    b"PUBLISH ",
+    b"REFER ",
+    b"INFO ",
+    b"UPDATE ",
+)
+
+
+def parse_sip_auth(payload: bytes) -> str | None:
+    """Auth scheme of a plaintext SIP request (UDP or TCP), or None.
+
+    Smart doorbells, intercoms and VoIP phones often register or call over
+    cleartext SIP (usually port 5060). Returns only the scheme label (such as
+    'SIP Digest' or 'SIP Basic') and never reads or stores usernames, nonces
+    or response hashes.
+    """
+    if not payload or not payload.startswith(_SIP_METHODS):
+        return None
+    lines = payload.split(b"\n")
+    first = lines[0].rstrip(b"\r")
+    if not first.endswith(b" SIP/2.0"):
+        return None
+    if not payload.endswith(b"\n"):
+        lines = lines[:-1]
+    for line in lines[1:40]:
+        line = line.rstrip(b"\r")
+        if not line:
+            break
+        low = line.lower()
+        if low.startswith(b"authorization:"):
+            val = line[14:].strip()
+        elif low.startswith(b"proxy-authorization:"):
+            val = line[20:].strip()
+        else:
+            continue
+        if not val:
+            continue
+        scheme = val.split(None, 1)[0].decode("ascii", "replace").lower()
+        label = _HTTP_AUTH_SCHEMES.get(scheme)
+        if label is None:
+            return "SIP Authorization"
+        return "SIP" + label[4:]
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None) -> list[str]:
     """Credential kinds carried in the clear in one TCP payload, as labels only.
@@ -718,6 +773,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_smtp_auth(payload, port),
         parse_pop3_auth(payload, port),
         parse_imap_auth(payload, port),
+        parse_sip_auth(request or payload),
     ):
         if extra_auth:
             kinds.append(extra_auth)
@@ -1114,6 +1170,9 @@ class Collector:
             community = parse_snmp_community(payload, sport, dport)
             if community:
                 f.plaintext_auth.add(community)
+            sip_auth = parse_sip_auth(payload)
+            if sip_auth:
+                f.plaintext_auth.add(sip_auth)
 
     def ipv6_summary(self, device_mac: str | None) -> dict:
         """Aggregate IPv6 flows, attributing to the focused device by MAC when known."""
@@ -1414,10 +1473,16 @@ class Collector:
                 community = parse_snmp_community(payload, sport, port)
                 if community:
                     f.plaintext_auth.add(community)
+                sip_auth = parse_sip_auth(payload)
+                if sip_auth:
+                    f.plaintext_auth.add(sip_auth)
         elif payload and tls_probe and outbound and lan and proto == "udp":
             community = parse_snmp_community(payload, sport, port)
             if community:
                 f.plaintext_auth.add(community)
+            sip_auth = parse_sip_auth(payload)
+            if sip_auth:
+                f.plaintext_auth.add(sip_auth)
         elif payload and tls_probe and outbound and lan and proto == "tcp":
             # Credentials sent in the clear to a hub, broker or camera on the
             # home network are readable by anyone on that network too.
