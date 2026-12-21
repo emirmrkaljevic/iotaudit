@@ -139,6 +139,46 @@ _HTTP_AUTH_SCHEMES = {
 _HTTP_TOKEN_HEADERS = frozenset({
     b"x-api-key", b"api-key", b"x-auth-token", b"x-access-token", b"x-token",
 })
+_COOKIE_AUTH_NAMES = frozenset({
+    b"session",
+    b"sessionid",
+    b"session_id",
+    b"sessid",
+    b"sid",
+    b"phpsessid",
+    b"jsessionid",
+    b"websession",
+    b"auth",
+    b"auth_token",
+    b"authtoken",
+    b"access_token",
+    b"refresh_token",
+    b"id_token",
+    b"jwt",
+    b"token",
+    b"api_token",
+    b"login_token",
+    b"user_token",
+    b"remember_token",
+    b"connect.sid",
+    b"aspnet_sessionid",
+})
+_COOKIE_EMPTY_VALS = frozenset({b"", b"deleted", b"none", b"null", b"expired"})
+
+
+def _cookie_header_has_auth(val: bytes) -> bool:
+    """True when a Cookie header carries a non-empty session or auth token."""
+    for part in val.split(b";"):
+        name, eq, raw = part.partition(b"=")
+        if not eq:
+            continue
+        key = name.strip().lower()
+        if key not in _COOKIE_AUTH_NAMES and not key.startswith(b"aspsessionid"):
+            continue
+        cleaned = raw.strip().strip(b'"\'').lower()
+        if cleaned not in _COOKIE_EMPTY_VALS:
+            return True
+    return False
 _QUERY_CRED_KEYS = frozenset({
     b"password",
     b"passwd",
@@ -203,6 +243,7 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
     if not payload.endswith(b"\n"):
         lines = lines[:-1]
     token_header = False
+    session_cookie = False
     for line in lines[1:40]:
         line = line.rstrip(b"\r")
         if not line:
@@ -214,8 +255,12 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
             val = line[20:].strip()
         else:
             name, colon, val = line.partition(b":")
-            if colon and name.strip().lower() in _HTTP_TOKEN_HEADERS and val.strip():
-                token_header = True
+            if colon:
+                hname = name.strip().lower()
+                if hname in _HTTP_TOKEN_HEADERS and val.strip():
+                    token_header = True
+                elif hname == b"cookie" and _cookie_header_has_auth(val):
+                    session_cookie = True
             continue
         if not val:
             continue
@@ -232,6 +277,8 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
             return f"{prefix} URL credentials"
         if _request_url_query_secret(payload):
             return f"{prefix} query credentials"
+    if session_cookie:
+        return f"{prefix} session cookie"
     return None
 
 
