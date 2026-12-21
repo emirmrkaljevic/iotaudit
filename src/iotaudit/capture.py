@@ -751,6 +751,70 @@ def parse_sip_auth(payload: bytes) -> str | None:
     return None
 
 
+
+_REDIS_PORTS = frozenset({6379})
+
+
+def _resp_bulk_len(data: bytes, pos: int) -> tuple[int, int] | None:
+    """Return (length, next_pos) for a RESP bulk string header '$N\r\n', or None."""
+    if pos >= len(data) or data[pos:pos + 1] != b"$":
+        return None
+    end = data.find(b"\n", pos + 1)
+    if end == -1:
+        return None
+    raw = data[pos + 1:end].rstrip(b"\r")
+    if not raw.isdigit():
+        return None
+    n = int(raw)
+    return n, end + 1
+
+
+def parse_redis_auth(payload: bytes, dport: int) -> str | None:
+    """Return 'Redis AUTH' when a plaintext Redis AUTH command is seen on port 6379.
+
+    Supports both RESP array commands (AUTH <pass> and Redis 6+ AUTH <user> <pass>)
+    and inline AUTH commands. Only checks that a non-empty password argument is
+    present and never reads or stores credentials.
+    """
+    if dport not in _REDIS_PORTS or not payload or b"\x00" in payload[:64]:
+        return None
+    if payload.startswith(b"*"):
+        first_end = payload.find(b"\n")
+        if first_end == -1:
+            return None
+        argc_raw = payload[1:first_end].rstrip(b"\r")
+        if argc_raw not in (b"2", b"3"):
+            return None
+        argc = int(argc_raw)
+        cmd_hdr = _resp_bulk_len(payload, first_end + 1)
+        if cmd_hdr is None or cmd_hdr[0] != 4:
+            return None
+        cmd_pos = cmd_hdr[1]
+        if payload[cmd_pos:cmd_pos + 4].lower() != b"auth":
+            return None
+        next_pos = payload.find(b"\n", cmd_pos + 4)
+        if next_pos == -1:
+            return None
+        pos = next_pos + 1
+        if argc == 3:
+            user_hdr = _resp_bulk_len(payload, pos)
+            if user_hdr is None:
+                return None
+            user_end = payload.find(b"\n", user_hdr[1] + user_hdr[0])
+            if user_end == -1:
+                return None
+            pos = user_end + 1
+        pass_hdr = _resp_bulk_len(payload, pos)
+        if pass_hdr is not None and pass_hdr[0] > 0:
+            return "Redis AUTH"
+        return None
+    for raw in payload.split(b"\n", 5)[:5]:
+        parts = raw.rstrip(b"\r").strip().split()
+        if len(parts) in (2, 3) and parts[0].lower() == b"auth" and parts[-1]:
+            return "Redis AUTH"
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None) -> list[str]:
     """Credential kinds carried in the clear in one TCP payload, as labels only.
@@ -774,6 +838,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_pop3_auth(payload, port),
         parse_imap_auth(payload, port),
         parse_sip_auth(request or payload),
+        parse_redis_auth(payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
