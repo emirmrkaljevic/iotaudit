@@ -869,6 +869,66 @@ def parse_ldap_simple_bind(payload: bytes, port: int) -> str | None:
     return "LDAP simple bind"
 
 
+_AMQP_PORTS = frozenset({5672})
+
+
+def parse_amqp_auth(payload: bytes, port: int) -> str | None:
+    """'AMQP PLAIN' or 'AMQP AMQPLAIN' for a cleartext AMQP 0-9-1 Start-Ok frame, or None.
+
+    Smart-home hubs and local automation bridges often connect to RabbitMQ or
+    other AMQP brokers on TCP port 5672 without TLS. Checks only the
+    Connection.Start-Ok (class 10, method 11) frame header, mechanism name and
+    presence of a non-empty password; usernames and passwords are never
+    returned or stored.
+    """
+    if port not in _AMQP_PORTS or len(payload) < 20:
+        return None
+    if payload[0] != 0x01 or payload[1] != 0x00 or payload[2] != 0x00:
+        return None
+    size = int.from_bytes(payload[3:7], "big")
+    if size < 12 or 7 + size >= len(payload) or payload[7 + size] != 0xCE:
+        return None
+    pos = 7
+    end = 7 + size
+    if int.from_bytes(payload[pos:pos + 2], "big") != 10:
+        return None
+    if int.from_bytes(payload[pos + 2:pos + 4], "big") != 11:
+        return None
+    pos += 4
+    # Skip client-properties field table (4-byte length + bytes)
+    if pos + 4 > end:
+        return None
+    tbl_len = int.from_bytes(payload[pos:pos + 4], "big")
+    pos += 4 + tbl_len
+    # mechanism: shortstr (1-byte length + bytes)
+    if pos >= end:
+        return None
+    mlen = payload[pos]
+    pos += 1
+    if pos + mlen > end:
+        return None
+    mech = payload[pos:pos + mlen]
+    pos += mlen
+    # response: longstr (4-byte length + bytes)
+    if pos + 4 > end:
+        return None
+    rlen = int.from_bytes(payload[pos:pos + 4], "big")
+    pos += 4
+    if rlen == 0 or pos + rlen > end:
+        return None
+    resp = payload[pos:pos + rlen]
+    if mech == b"PLAIN":
+        parts = resp.split(b"\x00")
+        if len(parts) >= 3 and parts[2]:
+            return "AMQP PLAIN"
+        return None
+    if mech == b"AMQPLAIN":
+        if b"PASSWORD" in resp:
+            return "AMQP AMQPLAIN"
+        return None
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None) -> list[str]:
     """Credential kinds carried in the clear in one TCP payload, as labels only.
@@ -894,6 +954,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_sip_auth(request or payload),
         parse_redis_auth(payload, port),
         parse_ldap_simple_bind(payload, port),
+        parse_amqp_auth(payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
