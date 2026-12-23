@@ -879,7 +879,77 @@ def parse_redis_auth(payload: bytes, dport: int) -> str | None:
     return None
 
 
+def _redis_command_start(data: bytes) -> bool:
+    return data[:1] == b"*" or data[:5].lower().startswith(b"a")
+
+
+def _redis_command_done(data: bytes) -> bool:
+    """True once a Redis command is complete enough to tell whether it is AUTH with a password.
+
+    For RESP arrays that is the password length header; for inline commands, the
+    end of the line. Commands that cannot be AUTH are done at once.
+    """
+    if data[:1] == b"*":
+        first_end = data.find(b"\n")
+        if first_end == -1:
+            return len(data) > 8
+        argc_raw = data[1:first_end].rstrip(b"\r")
+        if argc_raw not in (b"2", b"3"):
+            return True
+        argc = int(argc_raw)
+        pos = first_end + 1
+        cmd_hdr = _resp_bulk_len(data, pos)
+        if cmd_hdr is None:
+            return b"\n" in data[pos:] or len(data) - pos > 8
+        if cmd_hdr[0] != 4:
+            return True
+        cmd_end = cmd_hdr[1] + 4
+        if len(data) < cmd_end:
+            return False
+        if data[cmd_hdr[1]:cmd_end].lower() != b"auth":
+            return True
+        next_pos = data.find(b"\n", cmd_end)
+        if next_pos == -1:
+            return False
+        pos = next_pos + 1
+        if argc == 3:
+            user_hdr = _resp_bulk_len(data, pos)
+            if user_hdr is None:
+                return b"\n" in data[pos:]
+            user_end = data.find(b"\n", user_hdr[1] + user_hdr[0])
+            if user_end == -1:
+                return False
+            pos = user_end + 1
+        return _resp_bulk_len(data, pos) is not None or b"\n" in data[pos:]
+    low = data[:5].lower()
+    if not (b"auth ".startswith(low) or low == b"auth "):
+        return True
+    return b"\n" in data
+
+
 _LDAP_PORTS = frozenset({389})
+
+
+def _ldap_message_start(data: bytes) -> bool:
+    return data[:1] == b"\x30"
+
+
+def _ldap_message_done(data: bytes) -> bool:
+    """True once the LDAP message in ``data`` is whole, or cannot be one."""
+    if data[:1] != b"\x30":
+        return True
+    if len(data) < 2:
+        return False
+    outer = _ber_length(data, 1)
+    if outer is None:
+        first = data[1]
+        n = first & 0x7F
+        if (first & 0x80) and 1 <= n <= 4 and len(data) < 2 + n:
+            return False  # long-form length is cut off
+        return True
+    if outer[0] > LDAP_MESSAGE_MAX:
+        return True
+    return len(data) >= outer[1] + outer[0]
 
 
 def parse_ldap_simple_bind(payload: bytes, port: int) -> str | None:
@@ -1060,8 +1130,8 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_pop3_auth(payload, port),
         parse_imap_auth(payload, port),
         parse_sip_auth(request or payload),
-        parse_redis_auth(payload, port),
-        parse_ldap_simple_bind(payload, port),
+        parse_redis_auth(binary or payload, port),
+        parse_ldap_simple_bind(binary or payload, port),
         parse_amqp_auth(binary or payload, port),
         parse_http_set_cookie_auth(payload),
     ):
@@ -1173,6 +1243,12 @@ MQTT_CONNECT_HEAD_MAX = 64
 # Streams of split plaintext messages (SIP over TCP and similar) kept at once.
 STREAM_PENDING_MAX = 256
 
+# Largest LDAP message joined across TCP segments.
+LDAP_MESSAGE_MAX = 16384
+
+# Largest Redis command joined across TCP segments.
+REDIS_COMMAND_MAX = 4096
+
 # Largest AMQP method frame joined across TCP segments.
 AMQP_FRAME_MAX = 16384
 
@@ -1245,6 +1321,10 @@ class Collector:
         self._sip_pending: dict[tuple, list] = {}
         # AMQP method frames split across TCP segments: same key -> [next seq, bytes]
         self._amqp_pending: dict[tuple, list] = {}
+        # LDAP messages split across TCP segments: same key -> [next seq, bytes]
+        self._ldap_pending: dict[tuple, list] = {}
+        # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
+        self._redis_pending: dict[tuple, list] = {}
         # Output of the device's own Telnet server: (client, client port, device,
         # telnet port) -> [next seq or None, text so far]
         self._telnet_out: dict[tuple, list] = {}
@@ -1326,6 +1406,10 @@ class Collector:
                                                  int(l4.seq), payload) or request
                 binary = self._join_amqp_frame(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                int(l4.seq), payload)
+                binary = binary or self._join_ldap_message(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                        int(l4.seq), payload)
+                binary = binary or self._join_redis_command(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                        int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
@@ -1448,6 +1532,8 @@ class Collector:
             mqtt = self._join_mqtt_connect(src, sport, dst, dport, seq, payload)
             request = self._join_sip_request(src, sport, dst, dport, seq, payload) or request
             binary = self._join_amqp_frame(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_ldap_message(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_redis_command(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -1628,6 +1714,22 @@ class Collector:
         return self._join_split(self._amqp_pending, (src, sport, dst, dport), seq, payload,
                                 _amqp_frame_start, _amqp_frame_done, AMQP_FRAME_MAX + 16)
 
+    def _join_ldap_message(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                           payload: bytes) -> bytes | None:
+        """Return an LDAP message sent to port 389 once it is whole."""
+        if dport not in _LDAP_PORTS:
+            return None
+        return self._join_split(self._ldap_pending, (src, sport, dst, dport), seq, payload,
+                                _ldap_message_start, _ldap_message_done, LDAP_MESSAGE_MAX + 8)
+
+    def _join_redis_command(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                            payload: bytes) -> bytes | None:
+        """Return a Redis command sent to port 6379 once it can be checked for AUTH."""
+        if dport not in _REDIS_PORTS:
+            return None
+        return self._join_split(self._redis_pending, (src, sport, dst, dport), seq, payload,
+                                _redis_command_start, _redis_command_done, REDIS_COMMAND_MAX)
+
     def _join_http_body(self, key: tuple, seq: int, payload: bytes,
                         request: bytes | None) -> bytes | None:
         """Track a POST/PUT/PATCH request whose body is not fully in yet.
@@ -1726,6 +1828,8 @@ class Collector:
         mqtt = self._join_mqtt_connect(peer, peer_port, device, device_port, seq, payload)
         request = self._join_sip_request(peer, peer_port, device, device_port, seq, payload) or request
         binary = self._join_amqp_frame(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_ldap_message(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_redis_command(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
