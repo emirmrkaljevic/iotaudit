@@ -815,6 +815,60 @@ def parse_redis_auth(payload: bytes, dport: int) -> str | None:
     return None
 
 
+_LDAP_PORTS = frozenset({389})
+
+
+def parse_ldap_simple_bind(payload: bytes, port: int) -> str | None:
+    """'LDAP simple bind' for a cleartext LDAP BindRequest with a password, or None.
+
+    Printers, scanners, NAS devices and smart-home servers often authenticate
+    to a local directory over TCP port 389 without StartTLS or LDAPS. Only
+    non-empty simple bind credentials (BER tag 0x80) are flagged; anonymous
+    binds (zero-length password) and SASL binds are ignored. Neither the bind
+    DN nor the password is ever returned or stored.
+    """
+    if port not in _LDAP_PORTS or len(payload) < 14 or payload[0] != 0x30:
+        return None
+    outer = _ber_length(payload, 1)
+    if outer is None:
+        return None
+    pos = outer[1]
+    # messageID: INTEGER (0x02)
+    if pos >= len(payload) or payload[pos] != 0x02:
+        return None
+    mid = _ber_length(payload, pos + 1)
+    if mid is None or mid[0] == 0:
+        return None
+    pos = mid[1] + mid[0]
+    # protocolOp: [APPLICATION 0] BindRequest (0x60)
+    if pos >= len(payload) or payload[pos] != 0x60:
+        return None
+    bind = _ber_length(payload, pos + 1)
+    if bind is None:
+        return None
+    pos = bind[1]
+    # version: INTEGER (0x02), length 1, version 2 or 3
+    if pos + 3 > len(payload) or payload[pos] != 0x02 or payload[pos + 1] != 0x01:
+        return None
+    if payload[pos + 2] not in (2, 3):
+        return None
+    pos += 3
+    # name (bind DN): OCTET STRING (0x04)
+    if pos >= len(payload) or payload[pos] != 0x04:
+        return None
+    dn = _ber_length(payload, pos + 1)
+    if dn is None:
+        return None
+    pos = dn[1] + dn[0]
+    # authentication: [0] simple OCTET STRING (0x80) with non-empty password
+    if pos >= len(payload) or payload[pos] != 0x80:
+        return None
+    pw = _ber_length(payload, pos + 1)
+    if pw is None or pw[0] == 0 or pw[1] + pw[0] > len(payload):
+        return None
+    return "LDAP simple bind"
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None) -> list[str]:
     """Credential kinds carried in the clear in one TCP payload, as labels only.
@@ -839,6 +893,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_imap_auth(payload, port),
         parse_sip_auth(request or payload),
         parse_redis_auth(payload, port),
+        parse_ldap_simple_bind(payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
