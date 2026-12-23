@@ -166,6 +166,52 @@ _COOKIE_AUTH_NAMES = frozenset({
 _COOKIE_EMPTY_VALS = frozenset({b"", b"deleted", b"none", b"null", b"expired"})
 
 
+def _set_cookie_header_has_auth(val: bytes) -> bool:
+    """True when a Set-Cookie header issues a non-empty session or auth token."""
+    parts = val.split(b";")
+    name, eq, raw = parts[0].partition(b"=")
+    if not eq:
+        return False
+    key = name.strip().lower()
+    if key not in _COOKIE_AUTH_NAMES and not key.startswith(b"aspsessionid"):
+        return False
+    cleaned = raw.strip().strip(b'"\'').lower()
+    if cleaned in _COOKIE_EMPTY_VALS:
+        return False
+    for attr in parts[1:]:
+        aname, aeq, aval = attr.partition(b"=")
+        if aeq and aname.strip().lower() == b"max-age":
+            try:
+                if int(aval.strip()) <= 0:
+                    return False
+            except ValueError:
+                pass
+    return True
+
+
+def parse_http_set_cookie_auth(payload: bytes) -> str | None:
+    """'HTTP Set-Cookie' when a plaintext HTTP response sets a session or auth cookie.
+
+    Home cameras, NVRs and smart-home hubs often issue session tokens in
+    Set-Cookie headers over unencrypted HTTP. Logout/clearing responses
+    (empty, deleted, expired or Max-Age<=0) and non-auth cookies are ignored.
+    Cookie values are never returned or stored.
+    """
+    if not payload.startswith((b"HTTP/1.0 ", b"HTTP/1.1 ")):
+        return None
+    lines = payload.split(b"\n")
+    if not payload.endswith(b"\n"):
+        lines = lines[:-1]
+    for line in lines[1:40]:
+        line = line.rstrip(b"\r")
+        if not line:
+            break
+        name, colon, val = line.partition(b":")
+        if colon and name.strip().lower() == b"set-cookie" and _set_cookie_header_has_auth(val):
+            return "HTTP Set-Cookie"
+    return None
+
+
 def _cookie_header_has_auth(val: bytes) -> bool:
     """True when a Cookie header carries a non-empty session or auth token."""
     for part in val.split(b";"):
@@ -955,6 +1001,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_redis_auth(payload, port),
         parse_ldap_simple_bind(payload, port),
         parse_amqp_auth(payload, port),
+        parse_http_set_cookie_auth(payload),
     ):
         if extra_auth:
             kinds.append(extra_auth)
