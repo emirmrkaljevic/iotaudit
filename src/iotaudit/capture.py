@@ -934,6 +934,46 @@ def parse_ldap_simple_bind(payload: bytes, port: int) -> str | None:
 
 
 _AMQP_PORTS = frozenset({5672})
+_AMQP_PROTOCOL_HEADER = b"AMQP\x00\x00\x09\x01"
+
+
+def _amqp_after_protocol_header(payload: bytes) -> bytes:
+    """Drop the 8-byte AMQP 0-9-1 protocol header when it shares a segment with the next frame."""
+    if payload.startswith(_AMQP_PROTOCOL_HEADER):
+        return payload[len(_AMQP_PROTOCOL_HEADER):]
+    return payload
+
+
+def _amqp_frame_start(payload: bytes) -> bool:
+    """True when a payload on port 5672 begins an AMQP protocol header or method frame."""
+    if payload.startswith(b"AMQP") and len(payload) < 8:
+        return True
+    rest = _amqp_after_protocol_header(payload)
+    if payload.startswith(b"AMQP") and rest == payload:
+        return False
+    if payload.startswith(_AMQP_PROTOCOL_HEADER) and not rest:
+        return False  # header alone; the Start-Ok frame arrives in its own later segment
+    return rest[:1] == b"\x01"
+
+
+def _amqp_frame_done(data: bytes) -> bool:
+    """True once the AMQP method frame in ``data`` is whole, or cannot be one."""
+    if data.startswith(b"AMQP"):
+        if len(data) < 8:
+            return False
+        if not data.startswith(_AMQP_PROTOCOL_HEADER):
+            return True
+        data = data[8:]
+        if not data:
+            return False
+    if data[:1] != b"\x01":
+        return True
+    if len(data) < 7:
+        return False
+    size = int.from_bytes(data[3:7], "big")
+    if size > AMQP_FRAME_MAX:
+        return True
+    return len(data) >= 7 + size + 1
 
 
 def parse_amqp_auth(payload: bytes, port: int) -> str | None:
@@ -945,7 +985,10 @@ def parse_amqp_auth(payload: bytes, port: int) -> str | None:
     presence of a non-empty password; usernames and passwords are never
     returned or stored.
     """
-    if port not in _AMQP_PORTS or len(payload) < 20:
+    if port not in _AMQP_PORTS:
+        return None
+    payload = _amqp_after_protocol_header(payload)
+    if len(payload) < 20:
         return None
     if payload[0] != 0x01 or payload[1] != 0x00 or payload[2] != 0x00:
         return None
@@ -994,7 +1037,8 @@ def parse_amqp_auth(payload: bytes, port: int) -> str | None:
 
 
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
-                         mqtt: bytes | None = None, sport: int | None = None) -> list[str]:
+                         mqtt: bytes | None = None, sport: int | None = None,
+                         binary: bytes | None = None) -> list[str]:
     """Credential kinds carried in the clear in one TCP payload, as labels only.
 
     Secret values are never returned. ``port`` is the destination port of the
@@ -1018,7 +1062,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_sip_auth(request or payload),
         parse_redis_auth(payload, port),
         parse_ldap_simple_bind(payload, port),
-        parse_amqp_auth(payload, port),
+        parse_amqp_auth(binary or payload, port),
         parse_http_set_cookie_auth(payload),
     ):
         if extra_auth:
@@ -1129,6 +1173,9 @@ MQTT_CONNECT_HEAD_MAX = 64
 # Streams of split plaintext messages (SIP over TCP and similar) kept at once.
 STREAM_PENDING_MAX = 256
 
+# Largest AMQP method frame joined across TCP segments.
+AMQP_FRAME_MAX = 16384
+
 # A login form or JSON body can start in the TCP segment after the request
 # headers. The request is joined with its body up to this size.
 HTTP_BODY_MAX = 16384
@@ -1196,6 +1243,8 @@ class Collector:
         self._http_body_pending: dict[tuple, list] = {}
         # SIP requests over TCP split across segments: same key -> [next seq, bytes]
         self._sip_pending: dict[tuple, list] = {}
+        # AMQP method frames split across TCP segments: same key -> [next seq, bytes]
+        self._amqp_pending: dict[tuple, list] = {}
         # Output of the device's own Telnet server: (client, client port, device,
         # telnet port) -> [next seq or None, text so far]
         self._telnet_out: dict[tuple, list] = {}
@@ -1263,6 +1312,7 @@ class Collector:
             hello = None
             request = None
             mqtt = None
+            binary = None
             if proto == "tcp" and payload:
                 hello = self._join_client_hello(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                 int(l4.seq), payload)
@@ -1274,11 +1324,13 @@ class Collector:
                                                int(l4.seq), payload)
                 request = self._join_sip_request(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                  int(l4.seq), payload) or request
+                binary = self._join_amqp_frame(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                               int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
                           tls_probe=True, hello=hello, request=request, mqtt=mqtt,
-                          sport=int(l4.sport))
+                          sport=int(l4.sport), binary=binary)
         # Inbound to focused device (bytes_in)
         elif self._wanted(ip.dst):
             self._account(ip.dst, ip.src, l4.sport if hasattr(l4, "sport") else l4.dport,
@@ -1388,12 +1440,14 @@ class Collector:
             return
         hello = None
         request = None
+        binary = None
         if proto == "tcp":
             hello = self._join_client_hello(src, sport, dst, dport, seq, payload)
             request = self._join_http_request(src, sport, dst, dport, seq, payload)
             request = self._join_http_body((src, sport, dst, dport), seq, payload, request) or request
             mqtt = self._join_mqtt_connect(src, sport, dst, dport, seq, payload)
             request = self._join_sip_request(src, sport, dst, dport, seq, payload) or request
+            binary = self._join_amqp_frame(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -1416,7 +1470,7 @@ class Collector:
                 f.plaintext_http, f.http_host = True, host or f.http_host
                 if host:
                     f.names.add(host)
-            f.plaintext_auth.update(_cleartext_auth_kinds(payload, dport, request, mqtt, sport))
+            f.plaintext_auth.update(_cleartext_auth_kinds(payload, dport, request, mqtt, sport, binary))
         if proto == "udp" and (dport == 443 or hello):
             f.tls = True
             f.tls_version = f.tls_version or "QUIC"
@@ -1566,6 +1620,14 @@ class Collector:
         return self._join_split(self._sip_pending, (src, sport, dst, dport), seq, payload,
                                 _sip_tcp_request_start, _sip_tcp_request_done, HTTP_HEAD_MAX)
 
+    def _join_amqp_frame(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                         payload: bytes) -> bytes | None:
+        """Return an AMQP method frame sent to port 5672 once it is whole."""
+        if dport not in _AMQP_PORTS:
+            return None
+        return self._join_split(self._amqp_pending, (src, sport, dst, dport), seq, payload,
+                                _amqp_frame_start, _amqp_frame_done, AMQP_FRAME_MAX + 16)
+
     def _join_http_body(self, key: tuple, seq: int, payload: bytes,
                         request: bytes | None) -> bytes | None:
         """Track a POST/PUT/PATCH request whose body is not fully in yet.
@@ -1663,7 +1725,8 @@ class Collector:
                                        request) or request
         mqtt = self._join_mqtt_connect(peer, peer_port, device, device_port, seq, payload)
         request = self._join_sip_request(peer, peer_port, device, device_port, seq, payload) or request
-        kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port)
+        binary = self._join_amqp_frame(peer, peer_port, device, device_port, seq, payload)
+        kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
         lan = is_private(peer) or is_broadcast_or_multicast(peer)
@@ -1706,7 +1769,7 @@ class Collector:
     def _account(self, device_ip, peer_ip, port, proto, nbytes, bucket, payload, *,
                  outbound: bool, tls_probe: bool, hello: bytes | None = None,
                  request: bytes | None = None, mqtt: bytes | None = None,
-                 sport: int = 0) -> None:
+                 sport: int = 0, binary: bytes | None = None) -> None:
         from .models import Flow
 
         broadcast = is_broadcast_or_multicast(peer_ip)
@@ -1756,7 +1819,7 @@ class Collector:
                 if host:
                     f.names.add(host)
             if proto == "tcp":
-                f.plaintext_auth.update(_cleartext_auth_kinds(payload, port, request, mqtt))
+                f.plaintext_auth.update(_cleartext_auth_kinds(payload, port, request, mqtt, binary=binary))
             if proto == "udp" and (port == 443 or hello):
                 f.tls = True
                 f.tls_version = f.tls_version or "QUIC"
@@ -1777,7 +1840,7 @@ class Collector:
         elif payload and tls_probe and outbound and lan and proto == "tcp":
             # Credentials sent in the clear to a hub, broker or camera on the
             # home network are readable by anyone on that network too.
-            f.plaintext_auth.update(_cleartext_auth_kinds(payload, port, request, mqtt))
+            f.plaintext_auth.update(_cleartext_auth_kinds(payload, port, request, mqtt, binary=binary))
 
     def _dns(self, dns, ip) -> None:
         if dns.qr == 0 and dns.qd:
