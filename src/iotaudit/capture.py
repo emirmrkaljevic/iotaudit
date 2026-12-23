@@ -19,6 +19,7 @@ HTTP_METHODS = (b"GET ", b"POST ", b"PUT ", b"HEAD ", b"DELETE ", b"PATCH ", b"O
 RTSP_METHODS = (b"DESCRIBE ", b"ANNOUNCE ", b"SETUP ", b"PLAY ", b"PAUSE ", b"TEARDOWN ",
                 b"GET_PARAMETER ", b"SET_PARAMETER ", b"REDIRECT ", b"RECORD ")
 REQUEST_METHODS = HTTP_METHODS + RTSP_METHODS
+_HTTP_VERSIONS = (b" HTTP/1.0", b" HTTP/1.1")
 
 
 # Home LANs are almost always a /24 inside these ranges, so an address ending in
@@ -285,6 +286,10 @@ def parse_http_auth_scheme(payload: bytes) -> str | None:
     lines = payload.split(b"\n")
     first = lines[0].rstrip(b"\r")
     rtsp = first.endswith(b" RTSP/1.0") or first.endswith(b" RTSP/2.0")
+    # SIP OPTIONS requests start with the same method word as HTTP OPTIONS.
+    # A SIP request is labelled by the SIP parser only.
+    if not rtsp and not first.endswith(_HTTP_VERSIONS):
+        return None
     prefix = "RTSP" if rtsp else "HTTP"
     if not payload.endswith(b"\n"):
         lines = lines[:-1]
@@ -798,6 +803,19 @@ def parse_sip_auth(payload: bytes) -> str | None:
 
 
 
+def _sip_tcp_request_start(payload: bytes) -> bool:
+    """True when a TCP payload starts a SIP request whose headers may continue later."""
+    return payload.startswith(_SIP_METHODS)
+
+
+def _sip_tcp_request_done(data: bytes) -> bool:
+    """True once the SIP header block ends, or the request line shows it is not SIP."""
+    if _http_headers_done(data):
+        return True
+    first, nl, _rest = data.partition(b"\n")
+    return bool(nl) and not first.rstrip(b"\r").endswith(b" SIP/2.0")
+
+
 _REDIS_PORTS = frozenset({6379})
 
 
@@ -1108,6 +1126,9 @@ DNS_TCP_MESSAGES_MAX = 64
 MQTT_PENDING_MAX = 256
 MQTT_CONNECT_HEAD_MAX = 64
 
+# Streams of split plaintext messages (SIP over TCP and similar) kept at once.
+STREAM_PENDING_MAX = 256
+
 # A login form or JSON body can start in the TCP segment after the request
 # headers. The request is joined with its body up to this size.
 HTTP_BODY_MAX = 16384
@@ -1173,6 +1194,8 @@ class Collector:
         # POST/PUT/PATCH requests whose body continues in later segments:
         # same key -> [next seq, bytes, body bytes expected or None]
         self._http_body_pending: dict[tuple, list] = {}
+        # SIP requests over TCP split across segments: same key -> [next seq, bytes]
+        self._sip_pending: dict[tuple, list] = {}
         # Output of the device's own Telnet server: (client, client port, device,
         # telnet port) -> [next seq or None, text so far]
         self._telnet_out: dict[tuple, list] = {}
@@ -1249,6 +1272,8 @@ class Collector:
                                                int(l4.seq), payload, request) or request
                 mqtt = self._join_mqtt_connect(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                int(l4.seq), payload)
+                request = self._join_sip_request(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                 int(l4.seq), payload) or request
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
@@ -1368,6 +1393,7 @@ class Collector:
             request = self._join_http_request(src, sport, dst, dport, seq, payload)
             request = self._join_http_body((src, sport, dst, dport), seq, payload, request) or request
             mqtt = self._join_mqtt_connect(src, sport, dst, dport, seq, payload)
+            request = self._join_sip_request(src, sport, dst, dport, seq, payload) or request
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -1504,6 +1530,42 @@ class Collector:
         del self._mqtt_pending[key]
         return data
 
+    def _join_split(self, pending: dict, key: tuple, seq: int, payload: bytes,
+                    starts, done, limit: int) -> bytes | None:
+        """Join in-order TCP segments of one message until ``done`` is true.
+
+        Returns the joined bytes once complete (or ``limit`` is reached), else
+        None. Only messages whose first segment ``starts`` one and is not yet
+        ``done`` are tracked. A retransmission is ignored and a gap drops the
+        attempt.
+        """
+        state = pending.get(key)
+        if state is None:
+            if not starts(payload) or done(payload):
+                return None
+            if len(pending) >= STREAM_PENDING_MAX:
+                pending.pop(next(iter(pending)))
+            pending[key] = [(seq + len(payload)) & 0xFFFFFFFF, payload]
+            return None
+        next_seq, data = state
+        ahead = (seq - next_seq) & 0xFFFFFFFF
+        if ahead:
+            if ahead < 0x80000000:  # a gap: a segment is missing from the capture
+                del pending[key]
+            return None  # otherwise a resend of data already joined
+        data += payload
+        if not done(data) and len(data) < limit:
+            state[0], state[1] = (seq + len(payload)) & 0xFFFFFFFF, data
+            return None
+        del pending[key]
+        return data
+
+    def _join_sip_request(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                          payload: bytes) -> bytes | None:
+        """Return a SIP request sent over TCP once its header block is complete."""
+        return self._join_split(self._sip_pending, (src, sport, dst, dport), seq, payload,
+                                _sip_tcp_request_start, _sip_tcp_request_done, HTTP_HEAD_MAX)
+
     def _join_http_body(self, key: tuple, seq: int, payload: bytes,
                         request: bytes | None) -> bytes | None:
         """Track a POST/PUT/PATCH request whose body is not fully in yet.
@@ -1600,6 +1662,7 @@ class Collector:
         request = self._join_http_body((peer, peer_port, device, device_port), seq, payload,
                                        request) or request
         mqtt = self._join_mqtt_connect(peer, peer_port, device, device_port, seq, payload)
+        request = self._join_sip_request(peer, peer_port, device, device_port, seq, payload) or request
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port)
         if not kinds:
             return
