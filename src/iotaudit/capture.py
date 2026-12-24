@@ -1133,7 +1133,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_redis_auth(binary or payload, port),
         parse_ldap_simple_bind(binary or payload, port),
         parse_amqp_auth(binary or payload, port),
-        parse_http_set_cookie_auth(payload),
+        parse_http_set_cookie_auth(request or payload),
     ):
         if extra_auth:
             kinds.append(extra_auth)
@@ -1269,6 +1269,11 @@ def _http_headers_done(data: bytes) -> bool:
     return b"\r\n\r\n" in data or b"\n\n" in data
 
 
+def _http_response_start(payload: bytes) -> bool:
+    """True when a TCP payload begins an HTTP/1.0 or HTTP/1.1 response."""
+    return payload.startswith((b"HTTP/1.0 ", b"HTTP/1.1 "))
+
+
 def client_hello_length(payload: bytes) -> int | None:
     """Full length of the TLS record a payload starts, if it starts a ClientHello."""
     if len(payload) < 6 or payload[0] != 0x16 or payload[1] != 0x03 or payload[5] != 0x01:
@@ -1317,6 +1322,8 @@ class Collector:
         # POST/PUT/PATCH requests whose body continues in later segments:
         # same key -> [next seq, bytes, body bytes expected or None]
         self._http_body_pending: dict[tuple, list] = {}
+        # HTTP/1.x responses split across TCP segments: same key -> [next seq, bytes]
+        self._http_resp_pending: dict[tuple, list] = {}
         # SIP requests over TCP split across segments: same key -> [next seq, bytes]
         self._sip_pending: dict[tuple, list] = {}
         # AMQP method frames split across TCP segments: same key -> [next seq, bytes]
@@ -1404,6 +1411,8 @@ class Collector:
                                                int(l4.seq), payload)
                 request = self._join_sip_request(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                  int(l4.seq), payload) or request
+                request = self._join_http_response(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                   int(l4.seq), payload) or request
                 binary = self._join_amqp_frame(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                int(l4.seq), payload)
                 binary = binary or self._join_ldap_message(ip.src, int(l4.sport), ip.dst, int(l4.dport),
@@ -1531,6 +1540,7 @@ class Collector:
             request = self._join_http_body((src, sport, dst, dport), seq, payload, request) or request
             mqtt = self._join_mqtt_connect(src, sport, dst, dport, seq, payload)
             request = self._join_sip_request(src, sport, dst, dport, seq, payload) or request
+            request = self._join_http_response(src, sport, dst, dport, seq, payload) or request
             binary = self._join_amqp_frame(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_ldap_message(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_redis_command(src, sport, dst, dport, seq, payload)
@@ -1706,6 +1716,12 @@ class Collector:
         return self._join_split(self._sip_pending, (src, sport, dst, dport), seq, payload,
                                 _sip_tcp_request_start, _sip_tcp_request_done, HTTP_HEAD_MAX)
 
+    def _join_http_response(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                            payload: bytes) -> bytes | None:
+        """Return an HTTP/1.x response once its header block is complete."""
+        return self._join_split(self._http_resp_pending, (src, sport, dst, dport), seq, payload,
+                                _http_response_start, _http_headers_done, HTTP_HEAD_MAX)
+
     def _join_amqp_frame(self, src: str, sport: int, dst: str, dport: int, seq: int,
                          payload: bytes) -> bytes | None:
         """Return an AMQP method frame sent to port 5672 once it is whole."""
@@ -1827,6 +1843,7 @@ class Collector:
                                        request) or request
         mqtt = self._join_mqtt_connect(peer, peer_port, device, device_port, seq, payload)
         request = self._join_sip_request(peer, peer_port, device, device_port, seq, payload) or request
+        request = self._join_http_response(peer, peer_port, device, device_port, seq, payload) or request
         binary = self._join_amqp_frame(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_ldap_message(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_redis_command(peer, peer_port, device, device_port, seq, payload)
