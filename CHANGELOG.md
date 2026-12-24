@@ -3,6 +3,18 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.52] - 2026-12-24
+
+### Added
+
+- Plaintext PostgreSQL cleartext PasswordMessage frames on TCP port 5432 (including split TCP segments) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing passwords; MD5 hashes, SCRAM exchanges and empty passwords are ignored.
+- Plaintext SOCKS5 RFC 1929 username/password logins on TCP port 1080 are now flagged as high-severity credential findings over IPv4 and IPv6 without storing usernames or passwords.
+- Plaintext STOMP CONNECT and STOMP frames carrying a non-empty passcode header on TCP port 61613 (including split TCP segments) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing credentials.
+
+### Fixed
+
+- SIP over TCP, AMQP 0-9-1 Start-Ok frames (including frames after the 8-byte AMQP protocol header), LDAP simple binds, Redis AUTH commands and HTTP Set-Cookie response headers are now reassembled across split TCP segments before checking for plaintext credentials.
+
 ## [0.1.51] - 2026-12-23
 
 ### Added
