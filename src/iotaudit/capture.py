@@ -833,94 +833,208 @@ def _resp_bulk_len(data: bytes, pos: int) -> tuple[int, int] | None:
     return n, end + 1
 
 
+def _resp_bulk_arg(data: bytes, pos: int) -> tuple[int, int, int] | None:
+    """(length, start, end) of the RESP bulk string argument at pos, or None.
+
+    The end offset is just past the argument and its line break. None means the
+    argument header is missing or cut off, or the argument is not fully there.
+    """
+    hdr = _resp_bulk_len(data, pos)
+    if hdr is None:
+        return None
+    n, start = hdr
+    if n < 0 or n > REDIS_COMMAND_MAX:
+        return None
+    end = start + n
+    if end > len(data):
+        return None
+    if data[end:end + 2] == b"\r\n":
+        end += 2
+    elif data[end:end + 1] in (b"\r", b"\n"):
+        end += 1
+    return n, start, end
+
+
+def _resp_command_args(data: bytes, pos: int) -> tuple[list[tuple[int, int]], int | None] | None:
+    """Arguments of the RESP array command at pos as (length, start) pairs.
+
+    Returns (arguments, position after the command), where the position is None
+    when the command is cut off. Returns None when pos is not an array header
+    that can start a client command.
+    """
+    if data[pos:pos + 1] != b"*":
+        return None
+    nl = data.find(b"\n", pos + 1)
+    if nl == -1:
+        return [], None
+    raw = data[pos + 1:nl].rstrip(b"\r")
+    if not raw.isdigit() or not 0 < int(raw) <= 1024:
+        return None
+    argc = int(raw)
+    args: list[tuple[int, int]] = []
+    cur = nl + 1
+    for _ in range(argc):
+        arg = _resp_bulk_arg(data, cur)
+        if arg is None:
+            return args, None
+        _n, _start, cur = arg
+        args.append((arg[0], arg[1]))
+    return args, cur
+
+
+def _resp_arg_is(data: bytes, arg: tuple[int, int], word: bytes) -> bool:
+    n, start = arg
+    return n == len(word) and data[start:start + n].lower() == word
+
+
+def _resp_args_have_auth(data: bytes, args: list[tuple[int, int]]) -> bool:
+    """True when one RESP command carries a non-empty AUTH or HELLO AUTH password."""
+    if not args:
+        return False
+    if _resp_arg_is(data, args[0], b"auth"):
+        # AUTH <pass> or AUTH <user> <pass>
+        return len(args) in (2, 3) and args[-1][0] > 0
+    if _resp_arg_is(data, args[0], b"hello"):
+        # HELLO [protover [AUTH username password] [SETNAME clientname]]
+        for i in range(1, len(args) - 2):
+            if _resp_arg_is(data, args[i], b"auth") \
+                    and not _resp_arg_is(data, args[i - 1], b"setname"):
+                return args[i + 2][0] > 0
+    return False
+
+
+def _resp_cut_pos(data: bytes, pos: int, seen: int) -> int:
+    """Offset of the next argument header of the command at pos after seen arguments."""
+    nl = data.find(b"\n", pos + 1)
+    cur = nl + 1
+    for _ in range(seen):
+        arg = _resp_bulk_arg(data, cur)
+        if arg is None:
+            return cur
+        cur = arg[2]
+    return cur
+
+
+def _redis_resp_auth(payload: bytes) -> bool:
+    """Scan RESP commands in a client payload, including pipelined ones, for AUTH."""
+    pos = 0
+    for _ in range(256):
+        parsed = _resp_command_args(payload, pos)
+        if parsed is None:
+            return False
+        args, nxt = parsed
+        if _resp_args_have_auth(payload, args):
+            return True
+        if nxt is None and args and len(args) < 3 and _resp_arg_is(payload, args[0], b"auth"):
+            # AUTH whose password bytes are cut off still counts by its length.
+            hdr = _resp_bulk_len(payload, _resp_cut_pos(payload, pos, len(args)))
+            return hdr is not None and hdr[0] > 0
+        if nxt is None and len(args) >= 3 and _resp_arg_is(payload, args[0], b"hello") \
+                and _resp_arg_is(payload, args[-2], b"auth") \
+                and not _resp_arg_is(payload, args[-3], b"setname"):
+            # HELLO ... AUTH user <password> whose password bytes are cut off.
+            hdr = _resp_bulk_len(payload, _resp_cut_pos(payload, pos, len(args)))
+            return hdr is not None and hdr[0] > 0
+        if nxt is None or nxt <= pos or nxt >= len(payload):
+            return False
+        pos = nxt
+    return False
+
+
 def parse_redis_auth(payload: bytes, dport: int) -> str | None:
     """Return 'Redis AUTH' when a plaintext Redis AUTH command is seen on port 6379.
 
     Supports both RESP array commands (AUTH <pass> and Redis 6+ AUTH <user> <pass>)
-    and inline AUTH commands. Only checks that a non-empty password argument is
+    and inline AUTH commands. AUTH is also found after other commands sent in the
+    same pipelined write, and in HELLO protover AUTH <user> <pass>, which Redis 6
+    clients use to log in. Only checks that a non-empty password argument is
     present and never reads or stores credentials.
     """
     if dport not in _REDIS_PORTS or not payload or b"\x00" in payload[:64]:
         return None
     if payload.startswith(b"*"):
-        first_end = payload.find(b"\n")
-        if first_end == -1:
-            return None
-        argc_raw = payload[1:first_end].rstrip(b"\r")
-        if argc_raw not in (b"2", b"3"):
-            return None
-        argc = int(argc_raw)
-        cmd_hdr = _resp_bulk_len(payload, first_end + 1)
-        if cmd_hdr is None or cmd_hdr[0] != 4:
-            return None
-        cmd_pos = cmd_hdr[1]
-        if payload[cmd_pos:cmd_pos + 4].lower() != b"auth":
-            return None
-        next_pos = payload.find(b"\n", cmd_pos + 4)
-        if next_pos == -1:
-            return None
-        pos = next_pos + 1
-        if argc == 3:
-            user_hdr = _resp_bulk_len(payload, pos)
-            if user_hdr is None:
-                return None
-            user_end = payload.find(b"\n", user_hdr[1] + user_hdr[0])
-            if user_end == -1:
-                return None
-            pos = user_end + 1
-        pass_hdr = _resp_bulk_len(payload, pos)
-        if pass_hdr is not None and pass_hdr[0] > 0:
-            return "Redis AUTH"
-        return None
-    for raw in payload.split(b"\n", 5)[:5]:
+        return "Redis AUTH" if _redis_resp_auth(payload) else None
+    for raw in payload.split(b"\n", 64)[:64]:
         parts = raw.rstrip(b"\r").strip().split()
+        if not parts:
+            continue
         if len(parts) in (2, 3) and parts[0].lower() == b"auth" and parts[-1]:
             return "Redis AUTH"
+        if parts[0].lower() == b"hello":
+            for i in range(1, len(parts) - 2):
+                if parts[i].lower() == b"auth" and parts[i - 1].lower() != b"setname" \
+                        and parts[i + 2]:
+                    return "Redis AUTH"
     return None
 
 
 def _redis_command_start(data: bytes) -> bool:
-    return data[:1] == b"*" or data[:5].lower().startswith(b"a")
+    if data[:1] == b"*":
+        return True
+    low = data[:6].lower()
+    return low.startswith(b"a") or b"hello ".startswith(low)
+
+
+def _redis_resp_done(data: bytes) -> bool:
+    """True once pipelined RESP commands are complete enough to check for AUTH."""
+    pos = 0
+    for _ in range(256):
+        if pos >= len(data):
+            # The last command ended exactly here; a later AUTH starts its own segment.
+            return True
+        if data[pos:pos + 1] != b"*":
+            return True
+        nl = data.find(b"\n", pos + 1)
+        if nl == -1:
+            return len(data) - pos > 8
+        raw = data[pos + 1:nl].rstrip(b"\r")
+        if not raw.isdigit() or not 0 < int(raw) <= 1024:
+            return True
+        argc = int(raw)
+        args: list[tuple[int, int]] = []
+        cur = nl + 1
+        cut_at = None
+        for _i in range(argc):
+            arg = _resp_bulk_arg(data, cur)
+            if arg is None:
+                cut_at = cur
+                break
+            cur = arg[2]
+            args.append((arg[0], arg[1]))
+        if cut_at is not None:
+            # A cut off password still tells whether AUTH has one, from its length.
+            if args and len(args) == argc - 1:
+                hdr = _resp_bulk_len(data, cut_at)
+                is_auth = _resp_arg_is(data, args[0], b"auth") and argc in (2, 3)
+                is_hello = len(args) >= 3 and _resp_arg_is(data, args[0], b"hello") \
+                    and _resp_arg_is(data, args[-2], b"auth")
+                if hdr is not None and (is_auth or is_hello):
+                    return True
+            # Header of the next argument missing: wait unless it cannot be one.
+            if cut_at < len(data) and data[cut_at:cut_at + 1] != b"$" \
+                    and b"\n" in data[cut_at:]:
+                return True
+            return False
+        if _resp_args_have_auth(data, args):
+            return True
+        if cur <= pos:
+            return True
+        pos = cur
+    return True
 
 
 def _redis_command_done(data: bytes) -> bool:
     """True once a Redis command is complete enough to tell whether it is AUTH with a password.
 
-    For RESP arrays that is the password length header; for inline commands, the
-    end of the line. Commands that cannot be AUTH are done at once.
+    For RESP arrays that is the password length header, looking past other
+    commands pipelined in front of AUTH; for inline commands, the end of the
+    line. Commands that cannot be AUTH are done at once.
     """
     if data[:1] == b"*":
-        first_end = data.find(b"\n")
-        if first_end == -1:
-            return len(data) > 8
-        argc_raw = data[1:first_end].rstrip(b"\r")
-        if argc_raw not in (b"2", b"3"):
-            return True
-        argc = int(argc_raw)
-        pos = first_end + 1
-        cmd_hdr = _resp_bulk_len(data, pos)
-        if cmd_hdr is None:
-            return b"\n" in data[pos:] or len(data) - pos > 8
-        if cmd_hdr[0] != 4:
-            return True
-        cmd_end = cmd_hdr[1] + 4
-        if len(data) < cmd_end:
-            return False
-        if data[cmd_hdr[1]:cmd_end].lower() != b"auth":
-            return True
-        next_pos = data.find(b"\n", cmd_end)
-        if next_pos == -1:
-            return False
-        pos = next_pos + 1
-        if argc == 3:
-            user_hdr = _resp_bulk_len(data, pos)
-            if user_hdr is None:
-                return b"\n" in data[pos:]
-            user_end = data.find(b"\n", user_hdr[1] + user_hdr[0])
-            if user_end == -1:
-                return False
-            pos = user_end + 1
-        return _resp_bulk_len(data, pos) is not None or b"\n" in data[pos:]
+        return _redis_resp_done(data)
+    low = data[:6].lower()
+    if b"hello ".startswith(low):
+        return b"\n" in data
     low = data[:5].lower()
     if not (b"auth ".startswith(low) or low == b"auth "):
         return True
