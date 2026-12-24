@@ -1190,6 +1190,41 @@ def parse_socks5_auth(payload: bytes, dport: int) -> str | None:
     return "SOCKS5 username and password"
 
 
+SOCKS5_AUTH_MAX = 3 + 255 + 255
+
+
+def _socks5_auth_start(payload: bytes) -> bool:
+    """True when a TCP payload to port 1080 begins an RFC 1929 username/password message."""
+    if not payload or payload[0] != 0x01:
+        return False
+    # A zero username length is never a valid RFC 1929 message.
+    return len(payload) < 2 or payload[1] != 0
+
+
+def _socks5_auth_size(data: bytes) -> int | None:
+    """Declared size of an RFC 1929 message once its length bytes are known, else None."""
+    if len(data) < 2:
+        return None
+    ulen = data[1]
+    if ulen == 0:
+        return 2
+    if len(data) < 3 + ulen:
+        return None
+    return 3 + ulen + data[2 + ulen]
+
+
+def _socks5_auth_done(data: bytes) -> bool:
+    """True once the whole RFC 1929 message has arrived, or it cannot be one."""
+    if len(data) < 2:
+        return False
+    if data[1] == 0:
+        return True
+    if len(data) >= 3 + data[1] and data[2 + data[1]] == 0:
+        return True  # empty password: nothing to flag
+    size = _socks5_auth_size(data)
+    return size is not None and len(data) >= size
+
+
 _STOMP_PORTS = frozenset({61613})
 _STOMP_CONNECT_PREFIXES = (b"CONNECT\n", b"CONNECT\r\n", b"STOMP\n", b"STOMP\r\n")
 STOMP_FRAME_MAX = 4096
@@ -1256,7 +1291,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_amqp_auth(binary or payload, port),
         parse_http_set_cookie_auth(request or payload),
         parse_postgres_auth(binary or payload, port),
-        parse_socks5_auth(payload, port),
+        parse_socks5_auth(binary or payload, port),
         parse_stomp_auth(binary or payload, port),
     ):
         if extra_auth:
@@ -1458,6 +1493,8 @@ class Collector:
         self._postgres_pending: dict[tuple, list] = {}
         # STOMP CONNECT/STOMP frames split across TCP segments: same key -> [next seq, bytes]
         self._stomp_pending: dict[tuple, list] = {}
+        # SOCKS5 RFC 1929 logins split across TCP segments: same key -> [next seq, bytes]
+        self._socks5_pending: dict[tuple, list] = {}
         # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
         self._redis_pending: dict[tuple, list] = {}
         # Output of the device's own Telnet server: (client, client port, device,
@@ -1550,6 +1587,8 @@ class Collector:
                 binary = binary or self._join_postgres_password(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                                 int(l4.seq), payload)
                 binary = binary or self._join_stomp_frame(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                          int(l4.seq), payload)
+                binary = binary or self._join_socks5_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                           int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
@@ -1678,6 +1717,7 @@ class Collector:
             binary = binary or self._join_redis_command(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_postgres_password(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_stomp_frame(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_socks5_auth(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -1896,6 +1936,22 @@ class Collector:
         return self._join_split(self._stomp_pending, (src, sport, dst, dport), seq, payload,
                                 _stomp_frame_start, _stomp_frame_done, STOMP_FRAME_MAX)
 
+    def _join_socks5_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                          payload: bytes) -> bytes | None:
+        """Return a SOCKS5 RFC 1929 login sent to port 1080 once it is whole."""
+        if dport not in _SOCKS5_PORTS:
+            return None
+        joined = self._join_split(self._socks5_pending, (src, sport, dst, dport), seq, payload,
+                                  _socks5_auth_start, _socks5_auth_done, SOCKS5_AUTH_MAX)
+        if joined is None:
+            return None
+        # Later bytes of the same segment (such as the SOCKS5 request) are not
+        # part of the login message, which must match its declared size exactly.
+        size = _socks5_auth_size(joined)
+        if size is not None and len(joined) > size:
+            return joined[:size]
+        return joined
+
     def _join_http_body(self, key: tuple, seq: int, payload: bytes,
                         request: bytes | None) -> bytes | None:
         """Track a POST/PUT/PATCH request whose body is not fully in yet.
@@ -1999,6 +2055,7 @@ class Collector:
         binary = binary or self._join_redis_command(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_postgres_password(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_stomp_frame(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_socks5_auth(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
