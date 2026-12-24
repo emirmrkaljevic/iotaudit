@@ -236,7 +236,13 @@ _QUERY_CRED_KEYS = frozenset({
     b"access_token",
     b"auth_token",
     b"secret",
+    b"token",
 })
+
+
+def _cred_field_name(key: bytes) -> bytes:
+    """Normalized field name: percent-escapes decoded, lowercase, '-' read as '_'."""
+    return _unquote_key(key).replace(b"-", b"_")
 
 
 def _request_url_userinfo(payload: bytes) -> bool:
@@ -267,7 +273,7 @@ def _request_url_query_secret(payload: bytes) -> bool:
     query = query.split(b"#", 1)[0]
     for pair in query.split(b"&"):
         key, eq, val = pair.partition(b"=")
-        if eq and key.lower() in _QUERY_CRED_KEYS and val.strip():
+        if eq and _cred_field_name(key) in _QUERY_CRED_KEYS and val.strip():
             return True
     return False
 
@@ -476,7 +482,7 @@ _XML_CRED_ELEMENT = re.compile(
 
 def _xml_body_has_secret(body: bytes) -> bool:
     for m in _XML_CRED_ELEMENT.finditer(body):
-        tag = m.group(1).strip().lower()
+        tag = m.group(1).strip().lower().replace(b"-", b"_")
         if tag not in _BODY_CRED_KEYS:
             continue
         attrs = m.group(2).lower()
@@ -509,7 +515,7 @@ def _unquote_key(key: bytes) -> bytes:
 def _form_body_has_secret(body: bytes) -> bool:
     for pair in body.split(b"&"):
         key, eq, val = pair.partition(b"=")
-        if eq and _unquote_key(key) in _BODY_CRED_KEYS and val.strip():
+        if eq and _cred_field_name(key) in _BODY_CRED_KEYS and val.strip():
             return True
     return False
 
@@ -521,7 +527,7 @@ def _json_body_has_secret(body: bytes) -> bool:
         # Cut off by a segment boundary or the snap length: fall back to a
         # scan for "key": "non-empty" or "key": number.
         for m in re.finditer(rb'"([^"\\]{1,40})"\s*:\s*(?:"([^"\\]*)"|(-?\d+))', body):
-            if m.group(1).strip().lower() in _BODY_CRED_KEYS and (m.group(2) or m.group(3) or b"").strip():
+            if _cred_field_name(m.group(1)) in _BODY_CRED_KEYS and (m.group(2) or m.group(3) or b"").strip():
                 return True
         return False
     stack = [data]
@@ -529,7 +535,7 @@ def _json_body_has_secret(body: bytes) -> bool:
         item = stack.pop()
         if isinstance(item, dict):
             for k, v in item.items():
-                if isinstance(k, str) and k.strip().lower().encode() in _BODY_CRED_KEYS:
+                if isinstance(k, str) and _cred_field_name(k.strip().lower().encode()) in _BODY_CRED_KEYS:
                     if (isinstance(v, str) and v.strip()) or (isinstance(v, (int, float))
                                                               and not isinstance(v, bool)):
                         return True
@@ -551,7 +557,7 @@ def _multipart_body_has_secret(body: bytes, boundary: bytes) -> bool:
             if not line.lower().startswith(b"content-disposition:"):
                 continue
             m = _MULTIPART_NAME.search(line)
-            if m and m.group(1).strip().lower() in _BODY_CRED_KEYS and value.strip():
+            if m and _cred_field_name(m.group(1)) in _BODY_CRED_KEYS and value.strip():
                 return True
     return False
 
