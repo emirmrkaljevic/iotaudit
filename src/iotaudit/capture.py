@@ -1190,6 +1190,43 @@ def parse_socks5_auth(payload: bytes, dport: int) -> str | None:
     return "SOCKS5 username and password"
 
 
+_STOMP_PORTS = frozenset({61613})
+_STOMP_CONNECT_PREFIXES = (b"CONNECT\n", b"CONNECT\r\n", b"STOMP\n", b"STOMP\r\n")
+STOMP_FRAME_MAX = 4096
+
+
+def _stomp_frame_start(payload: bytes) -> bool:
+    """True when a TCP payload to port 61613 begins a STOMP CONNECT/STOMP frame."""
+    return payload.startswith(_STOMP_CONNECT_PREFIXES)
+
+
+def _stomp_frame_done(data: bytes) -> bool:
+    """True once the STOMP frame header block or NUL terminator has arrived."""
+    return _http_headers_done(data) or b"\x00" in data
+
+
+def parse_stomp_auth(payload: bytes, dport: int) -> str | None:
+    """'STOMP passcode' when a plaintext STOMP CONNECT/STOMP frame sends a passcode.
+
+    Covers RabbitMQ STOMP and ActiveMQ bridges on TCP port 61613. Empty or
+    missing passcode headers are ignored. Never returns or stores credentials.
+    """
+    if dport not in _STOMP_PORTS or not payload.startswith(_STOMP_CONNECT_PREFIXES):
+        return None
+    head = payload.split(b"\x00", 1)[0]
+    lines = head.split(b"\n")
+    if not payload.endswith(b"\n") and b"\x00" not in payload:
+        lines = lines[:-1]
+    for raw in lines[1:40]:
+        line = raw.rstrip(b"\r")
+        if not line:
+            break
+        key, colon, val = line.partition(b":")
+        if colon and key.strip().lower() == b"passcode" and val.strip():
+            return "STOMP passcode"
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None,
                          binary: bytes | None = None) -> list[str]:
@@ -1220,6 +1257,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_http_set_cookie_auth(request or payload),
         parse_postgres_auth(binary or payload, port),
         parse_socks5_auth(payload, port),
+        parse_stomp_auth(binary or payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
@@ -1418,6 +1456,8 @@ class Collector:
         self._ldap_pending: dict[tuple, list] = {}
         # PostgreSQL PasswordMessages split across TCP segments: same key -> [next seq, bytes]
         self._postgres_pending: dict[tuple, list] = {}
+        # STOMP CONNECT/STOMP frames split across TCP segments: same key -> [next seq, bytes]
+        self._stomp_pending: dict[tuple, list] = {}
         # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
         self._redis_pending: dict[tuple, list] = {}
         # Output of the device's own Telnet server: (client, client port, device,
@@ -1509,6 +1549,8 @@ class Collector:
                                                         int(l4.seq), payload)
                 binary = binary or self._join_postgres_password(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                                 int(l4.seq), payload)
+                binary = binary or self._join_stomp_frame(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                          int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
@@ -1635,6 +1677,7 @@ class Collector:
             binary = binary or self._join_ldap_message(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_redis_command(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_postgres_password(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_stomp_frame(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -1845,6 +1888,14 @@ class Collector:
         return self._join_split(self._postgres_pending, (src, sport, dst, dport), seq, payload,
                                 _postgres_password_start, _postgres_password_done, POSTGRES_PASSWORD_MAX + 1)
 
+    def _join_stomp_frame(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                          payload: bytes) -> bytes | None:
+        """Return a STOMP CONNECT/STOMP frame sent to port 61613 once headers end."""
+        if dport not in _STOMP_PORTS:
+            return None
+        return self._join_split(self._stomp_pending, (src, sport, dst, dport), seq, payload,
+                                _stomp_frame_start, _stomp_frame_done, STOMP_FRAME_MAX)
+
     def _join_http_body(self, key: tuple, seq: int, payload: bytes,
                         request: bytes | None) -> bytes | None:
         """Track a POST/PUT/PATCH request whose body is not fully in yet.
@@ -1947,6 +1998,7 @@ class Collector:
         binary = binary or self._join_ldap_message(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_redis_command(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_postgres_password(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_stomp_frame(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
