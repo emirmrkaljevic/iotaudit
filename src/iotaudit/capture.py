@@ -1161,6 +1161,35 @@ def parse_postgres_auth(payload: bytes, dport: int) -> str | None:
     return "PostgreSQL cleartext password"
 
 
+_SOCKS5_PORTS = frozenset({1080})
+
+
+def parse_socks5_auth(payload: bytes, dport: int) -> str | None:
+    """'SOCKS5 username and password' for RFC 1929 cleartext login on port 1080.
+
+    Requires exact subnegotiation framing (ver=1, non-empty printable UTF-8
+    username and password). Never returns or stores credential bytes.
+    """
+    if dport not in _SOCKS5_PORTS or len(payload) < 5 or payload[0] != 0x01:
+        return None
+    ulen = payload[1]
+    if ulen == 0 or 2 + ulen + 1 > len(payload):
+        return None
+    plen = payload[2 + ulen]
+    if plen == 0 or len(payload) != 3 + ulen + plen:
+        return None
+    uname = payload[2:2 + ulen]
+    passwd = payload[3 + ulen:]
+    for field in (uname, passwd):
+        if any(b < 0x20 or b == 0x7F for b in field):
+            return None
+        try:
+            field.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    return "SOCKS5 username and password"
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None,
                          binary: bytes | None = None) -> list[str]:
@@ -1190,6 +1219,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_amqp_auth(binary or payload, port),
         parse_http_set_cookie_auth(request or payload),
         parse_postgres_auth(binary or payload, port),
+        parse_socks5_auth(payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
