@@ -91,7 +91,10 @@ def _apply_flow(d: Destination, f) -> None:
             "detail": "Plaintext MQTT CONNECT observed.",
         }
     elif any(
-        k.startswith(("FTP", "SMTP", "POP3", "IMAP", "RTSP", "SIP", "Redis", "LDAP", "AMQP", "HTTP", "Telnet", "SNMP"))
+        k.startswith((
+            "FTP", "SMTP", "POP3", "IMAP", "RTSP", "SIP", "Redis",
+            "LDAP", "AMQP", "PostgreSQL", "HTTP", "Telnet", "SNMP",
+        ))
         for k in (getattr(f, "plaintext_auth", ()) or ())
     ):
         ver = {

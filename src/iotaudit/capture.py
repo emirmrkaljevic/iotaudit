@@ -1106,6 +1106,61 @@ def parse_amqp_auth(payload: bytes, port: int) -> str | None:
     return None
 
 
+_POSTGRES_PORTS = frozenset({5432})
+POSTGRES_PASSWORD_MAX = 4096
+_HEX_BYTES = frozenset(b"0123456789abcdefABCDEF")
+
+
+def _postgres_password_start(payload: bytes) -> bool:
+    """True when a TCP payload to port 5432 starts a PostgreSQL PasswordMessage."""
+    if not payload or payload[0] != 0x70:
+        return False
+    if len(payload) < 5:
+        return True
+    msg_len = int.from_bytes(payload[1:5], "big")
+    return 6 <= msg_len <= POSTGRES_PASSWORD_MAX
+
+
+def _postgres_password_done(data: bytes) -> bool:
+    """True when a PostgreSQL PasswordMessage has all declared bytes (or is invalid)."""
+    if len(data) < 5:
+        return False
+    msg_len = int.from_bytes(data[1:5], "big")
+    if msg_len < 6 or msg_len > POSTGRES_PASSWORD_MAX:
+        return True
+    return len(data) >= 1 + msg_len
+
+
+def parse_postgres_auth(payload: bytes, dport: int) -> str | None:
+    """'PostgreSQL cleartext password' for a plaintext PasswordMessage on port 5432.
+
+    Excludes MD5 hashes and SCRAM SASL exchanges. Never returns or stores the
+    password bytes.
+    """
+    if dport not in _POSTGRES_PORTS or len(payload) < 7 or payload[0] != 0x70:
+        return None
+    msg_len = int.from_bytes(payload[1:5], "big")
+    if msg_len < 6 or msg_len > POSTGRES_PASSWORD_MAX or len(payload) < 1 + msg_len:
+        return None
+    body = payload[5:1 + msg_len]
+    if not body.endswith(b"\x00") or b"\x00" in body[:-1]:
+        return None
+    raw = body[:-1]
+    if not raw:
+        return None
+    if len(raw) == 35 and raw.startswith(b"md5") and all(b in _HEX_BYTES for b in raw[3:]):
+        return None
+    if raw.startswith(b"SCRAM-") or (raw.startswith(b"c=") and b",r=" in raw and b",p=" in raw):
+        return None
+    if any(b < 0x20 or b == 0x7F for b in raw):
+        return None
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return "PostgreSQL cleartext password"
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None,
                          binary: bytes | None = None) -> list[str]:
@@ -1134,6 +1189,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_ldap_simple_bind(binary or payload, port),
         parse_amqp_auth(binary or payload, port),
         parse_http_set_cookie_auth(request or payload),
+        parse_postgres_auth(binary or payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
@@ -1330,6 +1386,8 @@ class Collector:
         self._amqp_pending: dict[tuple, list] = {}
         # LDAP messages split across TCP segments: same key -> [next seq, bytes]
         self._ldap_pending: dict[tuple, list] = {}
+        # PostgreSQL PasswordMessages split across TCP segments: same key -> [next seq, bytes]
+        self._postgres_pending: dict[tuple, list] = {}
         # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
         self._redis_pending: dict[tuple, list] = {}
         # Output of the device's own Telnet server: (client, client port, device,
@@ -1419,6 +1477,8 @@ class Collector:
                                                         int(l4.seq), payload)
                 binary = binary or self._join_redis_command(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                         int(l4.seq), payload)
+                binary = binary or self._join_postgres_password(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                                int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
@@ -1544,6 +1604,7 @@ class Collector:
             binary = self._join_amqp_frame(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_ldap_message(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_redis_command(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_postgres_password(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -1746,6 +1807,14 @@ class Collector:
         return self._join_split(self._redis_pending, (src, sport, dst, dport), seq, payload,
                                 _redis_command_start, _redis_command_done, REDIS_COMMAND_MAX)
 
+    def _join_postgres_password(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                                payload: bytes) -> bytes | None:
+        """Return a PostgreSQL PasswordMessage sent to port 5432 once it is whole."""
+        if dport not in _POSTGRES_PORTS:
+            return None
+        return self._join_split(self._postgres_pending, (src, sport, dst, dport), seq, payload,
+                                _postgres_password_start, _postgres_password_done, POSTGRES_PASSWORD_MAX + 1)
+
     def _join_http_body(self, key: tuple, seq: int, payload: bytes,
                         request: bytes | None) -> bytes | None:
         """Track a POST/PUT/PATCH request whose body is not fully in yet.
@@ -1847,6 +1916,7 @@ class Collector:
         binary = self._join_amqp_frame(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_ldap_message(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_redis_command(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_postgres_password(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
