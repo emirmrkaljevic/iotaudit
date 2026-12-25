@@ -14,11 +14,19 @@ def _plain_b64(user: str, password: str, authzid: str = "") -> bytes:
 
 
 def test_parse_xmpp_auth():
-    stanza = b'<auth xmlns="urn:ietf:params:xml:ns:xmpp-sasl" mechanism="PLAIN">' + _plain_b64("hub", "pass123") + b"</auth>"
+    stanza = (
+        b'<auth xmlns="urn:ietf:params:xml:ns:xmpp-sasl" mechanism="PLAIN">'
+        + _plain_b64("hub", "pass123")
+        + b"</auth>"
+    )
     assert parse_xmpp_auth(stanza, 5222) == "XMPP SASL PLAIN"
     assert parse_xmpp_auth(stanza, 5223) is None
 
-    single_q = b"<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>" + _plain_b64("bot", "tok99") + b"</auth>"
+    single_q = (
+        b"<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>"
+        + _plain_b64("bot", "tok99")
+        + b"</auth>"
+    )
     assert parse_xmpp_auth(single_q, 5222) == "XMPP SASL PLAIN"
 
 
