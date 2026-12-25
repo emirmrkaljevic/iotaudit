@@ -1553,13 +1553,45 @@ NNTP_LINE_MAX = 4096
 
 
 def _nntp_auth_start(payload: bytes) -> bool:
-    """True when a TCP payload to port 119 begins an NNTP AUTHINFO command."""
-    return payload.lstrip().lower().startswith(b"authinfo ")
+    """True when a TCP payload to port 119 looks like the start of NNTP text commands.
+
+    Clients may send MODE READER or CAPABILITIES before AUTHINFO, and a segment
+    can end inside the AUTHINFO word, so any NNTP-looking text is tracked.
+    """
+    text = payload.lstrip()
+    if not text or b"\x00" in payload[:128]:
+        return False
+    return text[:1].isalpha()
+
+
+def _nntp_sasl_plain_without_response(parts: list[bytes]) -> bool:
+    """True for a complete AUTHINFO SASL PLAIN line that carries no initial response."""
+    return (len(parts) == 3 and parts[0].lower() == b"authinfo"
+            and parts[1].lower() == b"sasl" and parts[2].lower() == b"plain")
 
 
 def _nntp_auth_done(data: bytes) -> bool:
-    """True once the NNTP AUTHINFO line terminator has arrived."""
-    return b"\n" in data
+    """True once a complete NNTP AUTHINFO PASS or SASL login has arrived.
+
+    AUTHINFO USER and other earlier lines do not end tracking. A two-step
+    AUTHINFO SASL PLAIN without an initial response is complete only after the
+    client's next line, which carries the base64 response.
+    """
+    lines = data.split(b"\n")
+    complete = lines[:-1]
+    for i, raw in enumerate(complete):
+        parts = raw.rstrip(b"\r").strip().split(None, 3)
+        if len(parts) < 2 or parts[0].lower() != b"authinfo":
+            continue
+        sub = parts[1].lower()
+        if sub == b"pass":
+            return True
+        if sub == b"sasl":
+            if _nntp_sasl_plain_without_response(parts):
+                # Done once the response line after it has its own line end.
+                return i + 1 < len(complete)
+            return True
+    return False
 
 
 def parse_nntp_auth(payload: bytes, dport: int) -> str | None:
@@ -1571,25 +1603,48 @@ def parse_nntp_auth(payload: bytes, dport: int) -> str | None:
     """
     if dport not in _NNTP_PORTS or not payload or b"\x00" in payload[:128]:
         return None
-    for raw in payload.split(b"\n", 10)[:10]:
+    lines = payload.split(b"\n", 20)[:20]
+    ends_with_newline = payload.endswith(b"\n")
+    for i, raw in enumerate(lines):
         parts = raw.rstrip(b"\r").strip().split(None, 3)
         if len(parts) < 3 or parts[0].lower() != b"authinfo":
             continue
         sub = parts[1].lower()
         if sub == b"pass" and parts[2].strip():
             return "NNTP AUTHINFO"
-        if sub == b"sasl" and len(parts) >= 4 and parts[2].lower() == b"plain":
-            b64 = parts[3].strip()
-            if not b64 or b64 == b"=":
+        if sub == b"sasl" and parts[2].lower() == b"plain":
+            if len(parts) >= 4:
+                b64 = parts[3].strip()
+            elif _nntp_line_complete(lines, i + 1, ends_with_newline):
+                # Two-step SASL: the response is the client's next complete line.
+                b64 = lines[i + 1].rstrip(b"\r").strip()
+            else:
                 continue
-            try:
-                decoded = base64.b64decode(b64, validate=True)
-            except ValueError:
-                continue
-            dparts = decoded.split(b"\x00")
-            if len(dparts) == 3 and dparts[2].strip():
+            if _sasl_plain_has_password(b64):
                 return "NNTP AUTHINFO"
     return None
+
+
+def _nntp_line_complete(lines: list[bytes], index: int, ends_with_newline: bool) -> bool:
+    """True when ``lines[index]`` exists and is terminated by a line end."""
+    if index >= len(lines):
+        return False
+    return index < len(lines) - 1 or ends_with_newline
+
+
+def _sasl_plain_has_password(b64: bytes) -> bool:
+    """True when a base64 SASL PLAIN response decodes to authzid, authcid and a password.
+
+    Only the presence of a non-empty password is reported; the value is not kept.
+    """
+    if not b64 or b64 == b"=":
+        return False
+    try:
+        decoded = base64.b64decode(b64, validate=True)
+    except ValueError:
+        return False
+    parts = decoded.split(b"\x00")
+    return len(parts) == 3 and bool(parts[2].strip())
 
 
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
