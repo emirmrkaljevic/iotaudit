@@ -1468,15 +1468,43 @@ _IRC_PORTS = frozenset({6667})
 IRC_LINE_MAX = 4096
 
 
+_IRC_TEXT_COMMAND = re.compile(rb"^(?:@\S+ )?:?[A-Za-z]")
+
+
 def _irc_auth_start(payload: bytes) -> bool:
-    """True when a TCP payload to port 6667 begins an IRC login command."""
-    low = payload.lstrip().lower()
-    return low.startswith((b"pass ", b"oper ", b"nickserv ", b"ns ", b"privmsg nickserv "))
+    """True when a TCP payload to port 6667 looks like the start of IRC text commands.
+
+    Registration often sends CAP, NICK or USER before PASS, so any IRC-looking
+    first segment is tracked, not only one that begins with a login command.
+    """
+    text = payload.lstrip()
+    if not text or b"\x00" in payload[:128]:
+        return False
+    return _IRC_TEXT_COMMAND.match(text) is not None
 
 
 def _irc_auth_done(data: bytes) -> bool:
-    """True once the IRC command line terminator has arrived."""
-    return b"\n" in data
+    """True once a complete IRC login command line has arrived.
+
+    Earlier lines such as CAP LS or NICK do not end tracking, and a login
+    command split before its line end keeps waiting for the rest.
+    """
+    for line in data.split(b"\n")[:-1]:
+        parts = line.strip().split()
+        if parts and parts[0].startswith(b"@"):
+            parts = parts[1:]
+        if parts and parts[0].startswith(b":"):
+            parts = parts[1:]
+        if not parts:
+            continue
+        cmd = parts[0].lower()
+        if cmd in (b"pass", b"oper"):
+            return True
+        if cmd in (b"nickserv", b"ns") and len(parts) >= 2 and parts[1].lower() == b"identify":
+            return True
+        if cmd == b"privmsg" and len(parts) >= 2 and parts[1].lower() == b"nickserv":
+            return True
+    return False
 
 
 def parse_irc_auth(payload: bytes, dport: int) -> str | None:
@@ -1490,6 +1518,15 @@ def parse_irc_auth(payload: bytes, dport: int) -> str | None:
         return None
     for raw in payload.split(b"\n", 20)[:20]:
         line = raw.rstrip(b"\r").strip()
+        if not line:
+            continue
+        # IRCv3 message tags and an optional source prefix come before the command.
+        while line.startswith((b"@", b":")):
+            _prefix, space, rest = line.partition(b" ")
+            if not space:
+                line = b""
+                break
+            line = rest.lstrip()
         if not line:
             continue
         tokens = line.split(None, 3)
