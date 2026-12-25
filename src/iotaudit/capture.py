@@ -1425,18 +1425,28 @@ def parse_nats_auth(payload: bytes, dport: int) -> str | None:
 
 _XMPP_PORTS = frozenset({5222})
 XMPP_AUTH_MAX = 4096
-_XMPP_AUTH_RE = re.compile(rb"<auth\b([^>]*)>(.*?)</auth>", re.IGNORECASE | re.DOTALL)
+_XMPP_AUTH_RE = re.compile(
+    rb"<(?:[A-Za-z_][\w.-]*:)?auth\b([^>]*)>(.*?)</(?:[A-Za-z_][\w.-]*:)?auth\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_XMPP_AUTH_CLOSE_RE = re.compile(rb"</(?:[A-Za-z_][\w.-]*:)?auth\s*>", re.IGNORECASE)
 _XMPP_MECH_PLAIN_RE = re.compile(rb"""\bmechanism\s*=\s*(?:"PLAIN"|'PLAIN')""", re.IGNORECASE)
 
 
 def _xmpp_auth_start(payload: bytes) -> bool:
-    """True when a TCP payload to port 5222 begins an XMPP <auth> stanza."""
-    return payload.lstrip().lower().startswith(b"<auth")
+    """True when a TCP payload to port 5222 looks like XMPP XML.
+
+    Clients often pipeline the opening <stream:stream> header and the <auth>
+    stanza, so the stanza need not be at the start of the segment.
+    """
+    if not payload or b"\x00" in payload[:128]:
+        return False
+    return payload.lstrip()[:1] == b"<"
 
 
 def _xmpp_auth_done(data: bytes) -> bool:
     """True once the closing </auth> tag has arrived."""
-    return b"</auth>" in data.lower()
+    return _XMPP_AUTH_CLOSE_RE.search(data) is not None
 
 
 def parse_xmpp_auth(payload: bytes, dport: int) -> str | None:
