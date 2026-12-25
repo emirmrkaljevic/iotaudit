@@ -3,6 +3,20 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.53] - 2026-12-25
+
+### Added
+
+- Plaintext NATS CONNECT frames carrying non-empty auth_token, pass or jwt fields on TCP port 4222 (including split TCP segments) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing credentials.
+- Plaintext XMPP SASL PLAIN <auth> stanzas on TCP port 5222 (including split TCP segments) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing credentials; SCRAM, EXTERNAL and empty passwords are ignored.
+- Plaintext IRC PASS, OPER and NickServ IDENTIFY logins on TCP port 6667 (including split TCP segments) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing credentials.
+- Plaintext NNTP AUTHINFO PASS and AUTHINFO SASL PLAIN logins on TCP port 119 (including split TCP segments) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing credentials.
+
+### Fixed
+
+- SOCKS5 RFC 1929 username/password logins split across TCP segments, Redis AUTH commands after pipelined commands or inside HELLO AUTH, and HTTP/RTSP plaintext token and hyphenated credential field names are now detected.
+- Port 6667 IRC registrations combining PASS and USER commands are no longer mislabeled as FTP password logins.
+
 ## [0.1.52] - 2026-12-24
 
 ### Added
