@@ -1511,6 +1511,50 @@ def parse_irc_auth(payload: bytes, dport: int) -> str | None:
     return None
 
 
+_NNTP_PORTS = frozenset({119})
+NNTP_LINE_MAX = 4096
+
+
+def _nntp_auth_start(payload: bytes) -> bool:
+    """True when a TCP payload to port 119 begins an NNTP AUTHINFO command."""
+    return payload.lstrip().lower().startswith(b"authinfo ")
+
+
+def _nntp_auth_done(data: bytes) -> bool:
+    """True once the NNTP AUTHINFO line terminator has arrived."""
+    return b"\n" in data
+
+
+def parse_nntp_auth(payload: bytes, dport: int) -> str | None:
+    """'NNTP AUTHINFO' when plaintext NNTP AUTHINFO PASS or SASL PLAIN sends a password.
+
+    Covers NAS and homelab Usenet clients talking to NNTP servers on TCP port
+    119 without TLS. AUTHINFO USER alone and empty passwords are ignored. Never
+    returns or stores credentials.
+    """
+    if dport not in _NNTP_PORTS or not payload or b"\x00" in payload[:128]:
+        return None
+    for raw in payload.split(b"\n", 10)[:10]:
+        parts = raw.rstrip(b"\r").strip().split(None, 3)
+        if len(parts) < 3 or parts[0].lower() != b"authinfo":
+            continue
+        sub = parts[1].lower()
+        if sub == b"pass" and parts[2].strip():
+            return "NNTP AUTHINFO"
+        if sub == b"sasl" and len(parts) >= 4 and parts[2].lower() == b"plain":
+            b64 = parts[3].strip()
+            if not b64 or b64 == b"=":
+                continue
+            try:
+                decoded = base64.b64decode(b64, validate=True)
+            except ValueError:
+                continue
+            dparts = decoded.split(b"\x00")
+            if len(dparts) == 3 and dparts[2].strip():
+                return "NNTP AUTHINFO"
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None,
                          binary: bytes | None = None) -> list[str]:
@@ -1545,6 +1589,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_nats_auth(binary or payload, port),
         parse_xmpp_auth(binary or payload, port),
         parse_irc_auth(binary or payload, port),
+        parse_nntp_auth(binary or payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
@@ -1751,6 +1796,8 @@ class Collector:
         self._xmpp_pending: dict[tuple, list] = {}
         # IRC login commands split across TCP segments: same key -> [next seq, bytes]
         self._irc_pending: dict[tuple, list] = {}
+        # NNTP AUTHINFO commands split across TCP segments: same key -> [next seq, bytes]
+        self._nntp_pending: dict[tuple, list] = {}
         # SOCKS5 RFC 1929 logins split across TCP segments: same key -> [next seq, bytes]
         self._socks5_pending: dict[tuple, list] = {}
         # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
@@ -1854,6 +1901,8 @@ class Collector:
                                                         int(l4.seq), payload)
                 binary = binary or self._join_irc_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                        int(l4.seq), payload)
+                binary = binary or self._join_nntp_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                        int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
@@ -1985,6 +2034,7 @@ class Collector:
             binary = binary or self._join_nats_connect(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_xmpp_auth(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_irc_auth(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_nntp_auth(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -2227,6 +2277,14 @@ class Collector:
         return self._join_split(self._irc_pending, (src, sport, dst, dport), seq, payload,
                                 _irc_auth_start, _irc_auth_done, IRC_LINE_MAX)
 
+    def _join_nntp_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                        payload: bytes) -> bytes | None:
+        """Return an NNTP AUTHINFO command sent to port 119 once the line ends."""
+        if dport not in _NNTP_PORTS:
+            return None
+        return self._join_split(self._nntp_pending, (src, sport, dst, dport), seq, payload,
+                                _nntp_auth_start, _nntp_auth_done, NNTP_LINE_MAX)
+
     def _join_socks5_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
                           payload: bytes) -> bytes | None:
         """Return a SOCKS5 RFC 1929 login sent to port 1080 once it is whole."""
@@ -2350,6 +2408,7 @@ class Collector:
         binary = binary or self._join_nats_connect(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_xmpp_auth(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_irc_auth(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_nntp_auth(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
