@@ -411,8 +411,8 @@ def parse_ftp_auth(payload: bytes, dport: int) -> str | None:
             saw_user = True
         elif head == b"pass " and line[5:].strip():
             saw_pass = True
-    if dport in _POP3_PORTS:
-        # POP3 uses the same USER and PASS verbs; a POP3 login is not FTP.
+    if dport in _POP3_PORTS or dport in _IRC_PORTS:
+        # POP3 and IRC use the same USER and PASS verbs; those logins are not FTP.
         return None
     if saw_pass and (dport in _FTP_PORTS or saw_user):
         return "FTP password"
@@ -1464,6 +1464,53 @@ def parse_xmpp_auth(payload: bytes, dport: int) -> str | None:
     return None
 
 
+_IRC_PORTS = frozenset({6667})
+IRC_LINE_MAX = 4096
+
+
+def _irc_auth_start(payload: bytes) -> bool:
+    """True when a TCP payload to port 6667 begins an IRC login command."""
+    low = payload.lstrip().lower()
+    return low.startswith((b"pass ", b"oper ", b"nickserv ", b"ns ", b"privmsg nickserv "))
+
+
+def _irc_auth_done(data: bytes) -> bool:
+    """True once the IRC command line terminator has arrived."""
+    return b"\n" in data
+
+
+def parse_irc_auth(payload: bytes, dport: int) -> str | None:
+    """'IRC password' when plaintext IRC PASS, OPER or NickServ IDENTIFY sends a password.
+
+    Covers alert bots, scripts and compromised IoT devices on TCP port 6667.
+    Empty passwords and normal channel traffic are ignored. Never returns or
+    stores credentials.
+    """
+    if dport not in _IRC_PORTS or not payload or b"\x00" in payload[:128]:
+        return None
+    for raw in payload.split(b"\n", 20)[:20]:
+        line = raw.rstrip(b"\r").strip()
+        if not line:
+            continue
+        tokens = line.split(None, 3)
+        cmd = tokens[0].lower()
+        if cmd == b"pass" and len(tokens) >= 2:
+            if tokens[1].lstrip(b":").strip():
+                return "IRC password"
+        elif cmd == b"oper" and len(tokens) >= 3:
+            if tokens[2].lstrip(b":").strip():
+                return "IRC password"
+        elif cmd in (b"nickserv", b"ns") and len(tokens) >= 3 and tokens[1].lower() == b"identify":
+            if tokens[2].lstrip(b":").strip():
+                return "IRC password"
+        elif cmd == b"privmsg" and len(tokens) >= 3 and tokens[1].lower() == b"nickserv":
+            rest = line.split(None, 2)[2].lstrip(b":").strip()
+            rparts = rest.split(None, 2)
+            if len(rparts) >= 2 and rparts[0].lower() == b"identify" and rparts[1].strip():
+                return "IRC password"
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None,
                          binary: bytes | None = None) -> list[str]:
@@ -1497,6 +1544,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_stomp_auth(binary or payload, port),
         parse_nats_auth(binary or payload, port),
         parse_xmpp_auth(binary or payload, port),
+        parse_irc_auth(binary or payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
@@ -1701,6 +1749,8 @@ class Collector:
         self._nats_pending: dict[tuple, list] = {}
         # XMPP SASL PLAIN stanzas split across TCP segments: same key -> [next seq, bytes]
         self._xmpp_pending: dict[tuple, list] = {}
+        # IRC login commands split across TCP segments: same key -> [next seq, bytes]
+        self._irc_pending: dict[tuple, list] = {}
         # SOCKS5 RFC 1929 logins split across TCP segments: same key -> [next seq, bytes]
         self._socks5_pending: dict[tuple, list] = {}
         # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
@@ -1802,6 +1852,8 @@ class Collector:
                                                            int(l4.seq), payload)
                 binary = binary or self._join_xmpp_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                         int(l4.seq), payload)
+                binary = binary or self._join_irc_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                       int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
@@ -1932,6 +1984,7 @@ class Collector:
             binary = binary or self._join_socks5_auth(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_nats_connect(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_xmpp_auth(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_irc_auth(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -2166,6 +2219,14 @@ class Collector:
         return self._join_split(self._xmpp_pending, (src, sport, dst, dport), seq, payload,
                                 _xmpp_auth_start, _xmpp_auth_done, XMPP_AUTH_MAX)
 
+    def _join_irc_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                       payload: bytes) -> bytes | None:
+        """Return an IRC login command sent to port 6667 once the line ends."""
+        if dport not in _IRC_PORTS:
+            return None
+        return self._join_split(self._irc_pending, (src, sport, dst, dport), seq, payload,
+                                _irc_auth_start, _irc_auth_done, IRC_LINE_MAX)
+
     def _join_socks5_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
                           payload: bytes) -> bytes | None:
         """Return a SOCKS5 RFC 1929 login sent to port 1080 once it is whole."""
@@ -2288,6 +2349,7 @@ class Collector:
         binary = binary or self._join_socks5_auth(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_nats_connect(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_xmpp_auth(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_irc_auth(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
