@@ -1382,6 +1382,46 @@ def parse_stomp_auth(payload: bytes, dport: int) -> str | None:
     return None
 
 
+_NATS_PORTS = frozenset({4222})
+NATS_CONNECT_MAX = 4096
+
+
+def _nats_connect_start(payload: bytes) -> bool:
+    """True when a TCP payload to port 4222 begins a NATS CONNECT line."""
+    return len(payload) >= 8 and payload[:7].upper() == b"CONNECT" and payload[7:8] in (b" ", b"\t")
+
+
+def _nats_connect_done(data: bytes) -> bool:
+    """True once the NATS CONNECT line terminator has arrived."""
+    return b"\n" in data
+
+
+def parse_nats_auth(payload: bytes, dport: int) -> str | None:
+    """'NATS CONNECT' when a plaintext NATS CONNECT frame sends a token, password or JWT.
+
+    Covers IoT edge gateways and smart-home telemetry bridges on TCP port 4222.
+    Anonymous or empty-credential CONNECT frames are ignored. Never returns or
+    stores credentials.
+    """
+    if dport not in _NATS_PORTS or not _nats_connect_start(payload) or b"\x00" in payload[:128]:
+        return None
+    line = payload.split(b"\n", 1)[0].rstrip(b"\r")
+    body = line[7:].strip()
+    if not (body.startswith(b"{") and body.endswith(b"}")):
+        return None
+    try:
+        obj = json.loads(body.decode("utf-8", "strict"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(obj, dict):
+        return None
+    for field in ("auth_token", "pass", "jwt"):
+        val = obj.get(field)
+        if isinstance(val, str) and val.strip():
+            return "NATS CONNECT"
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None,
                          binary: bytes | None = None) -> list[str]:
@@ -1413,6 +1453,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_postgres_auth(binary or payload, port),
         parse_socks5_auth(binary or payload, port),
         parse_stomp_auth(binary or payload, port),
+        parse_nats_auth(binary or payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
@@ -1613,6 +1654,8 @@ class Collector:
         self._postgres_pending: dict[tuple, list] = {}
         # STOMP CONNECT/STOMP frames split across TCP segments: same key -> [next seq, bytes]
         self._stomp_pending: dict[tuple, list] = {}
+        # NATS CONNECT frames split across TCP segments: same key -> [next seq, bytes]
+        self._nats_pending: dict[tuple, list] = {}
         # SOCKS5 RFC 1929 logins split across TCP segments: same key -> [next seq, bytes]
         self._socks5_pending: dict[tuple, list] = {}
         # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
@@ -1710,6 +1753,8 @@ class Collector:
                                                           int(l4.seq), payload)
                 binary = binary or self._join_socks5_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                           int(l4.seq), payload)
+                binary = binary or self._join_nats_connect(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                           int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
@@ -1838,6 +1883,7 @@ class Collector:
             binary = binary or self._join_postgres_password(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_stomp_frame(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_socks5_auth(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_nats_connect(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -2056,6 +2102,14 @@ class Collector:
         return self._join_split(self._stomp_pending, (src, sport, dst, dport), seq, payload,
                                 _stomp_frame_start, _stomp_frame_done, STOMP_FRAME_MAX)
 
+    def _join_nats_connect(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                           payload: bytes) -> bytes | None:
+        """Return a NATS CONNECT line sent to port 4222 once the line ends."""
+        if dport not in _NATS_PORTS:
+            return None
+        return self._join_split(self._nats_pending, (src, sport, dst, dport), seq, payload,
+                                _nats_connect_start, _nats_connect_done, NATS_CONNECT_MAX)
+
     def _join_socks5_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
                           payload: bytes) -> bytes | None:
         """Return a SOCKS5 RFC 1929 login sent to port 1080 once it is whole."""
@@ -2176,6 +2230,7 @@ class Collector:
         binary = binary or self._join_postgres_password(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_stomp_frame(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_socks5_auth(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_nats_connect(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return

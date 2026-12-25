@@ -93,7 +93,7 @@ def _apply_flow(d: Destination, f) -> None:
     elif any(
         k.startswith((
             "FTP", "SMTP", "POP3", "IMAP", "RTSP", "SIP", "Redis",
-            "LDAP", "AMQP", "PostgreSQL", "SOCKS5", "STOMP", "HTTP", "Telnet", "SNMP",
+            "LDAP", "AMQP", "PostgreSQL", "SOCKS5", "STOMP", "NATS", "HTTP", "Telnet", "SNMP",
         ))
         for k in (getattr(f, "plaintext_auth", ()) or ())
     ):
