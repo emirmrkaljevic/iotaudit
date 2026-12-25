@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import base64
 import json
 import re
 from collections.abc import Iterable
@@ -1422,6 +1423,47 @@ def parse_nats_auth(payload: bytes, dport: int) -> str | None:
     return None
 
 
+_XMPP_PORTS = frozenset({5222})
+XMPP_AUTH_MAX = 4096
+_XMPP_AUTH_RE = re.compile(rb"<auth\b([^>]*)>(.*?)</auth>", re.IGNORECASE | re.DOTALL)
+_XMPP_MECH_PLAIN_RE = re.compile(rb"""\bmechanism\s*=\s*(?:"PLAIN"|'PLAIN')""", re.IGNORECASE)
+
+
+def _xmpp_auth_start(payload: bytes) -> bool:
+    """True when a TCP payload to port 5222 begins an XMPP <auth> stanza."""
+    return payload.lstrip().lower().startswith(b"<auth")
+
+
+def _xmpp_auth_done(data: bytes) -> bool:
+    """True once the closing </auth> tag has arrived."""
+    return b"</auth>" in data.lower()
+
+
+def parse_xmpp_auth(payload: bytes, dport: int) -> str | None:
+    """'XMPP SASL PLAIN' when a plaintext XMPP <auth mechanism='PLAIN'> sends a password.
+
+    Covers smart-home bridges and IoT alert clients on TCP port 5222 without
+    STARTTLS. SCRAM, EXTERNAL and empty-password stanzas are ignored. Never
+    returns or stores credentials.
+    """
+    if dport not in _XMPP_PORTS or not payload or b"\x00" in payload[:128]:
+        return None
+    m = _XMPP_AUTH_RE.search(payload)
+    if not m or not _XMPP_MECH_PLAIN_RE.search(m.group(1)):
+        return None
+    b64 = b"".join(m.group(2).split())
+    if not b64 or b64 == b"=":
+        return None
+    try:
+        decoded = base64.b64decode(b64, validate=True)
+    except ValueError:
+        return None
+    parts = decoded.split(b"\x00")
+    if len(parts) == 3 and parts[2].strip():
+        return "XMPP SASL PLAIN"
+    return None
+
+
 def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = None,
                          mqtt: bytes | None = None, sport: int | None = None,
                          binary: bytes | None = None) -> list[str]:
@@ -1454,6 +1496,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_socks5_auth(binary or payload, port),
         parse_stomp_auth(binary or payload, port),
         parse_nats_auth(binary or payload, port),
+        parse_xmpp_auth(binary or payload, port),
     ):
         if extra_auth:
             kinds.append(extra_auth)
@@ -1656,6 +1699,8 @@ class Collector:
         self._stomp_pending: dict[tuple, list] = {}
         # NATS CONNECT frames split across TCP segments: same key -> [next seq, bytes]
         self._nats_pending: dict[tuple, list] = {}
+        # XMPP SASL PLAIN stanzas split across TCP segments: same key -> [next seq, bytes]
+        self._xmpp_pending: dict[tuple, list] = {}
         # SOCKS5 RFC 1929 logins split across TCP segments: same key -> [next seq, bytes]
         self._socks5_pending: dict[tuple, list] = {}
         # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
@@ -1755,6 +1800,8 @@ class Collector:
                                                           int(l4.seq), payload)
                 binary = binary or self._join_nats_connect(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                            int(l4.seq), payload)
+                binary = binary or self._join_xmpp_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                        int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
@@ -1884,6 +1931,7 @@ class Collector:
             binary = binary or self._join_stomp_frame(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_socks5_auth(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_nats_connect(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_xmpp_auth(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -2110,6 +2158,14 @@ class Collector:
         return self._join_split(self._nats_pending, (src, sport, dst, dport), seq, payload,
                                 _nats_connect_start, _nats_connect_done, NATS_CONNECT_MAX)
 
+    def _join_xmpp_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                        payload: bytes) -> bytes | None:
+        """Return an XMPP <auth> stanza sent to port 5222 once </auth> arrives."""
+        if dport not in _XMPP_PORTS:
+            return None
+        return self._join_split(self._xmpp_pending, (src, sport, dst, dport), seq, payload,
+                                _xmpp_auth_start, _xmpp_auth_done, XMPP_AUTH_MAX)
+
     def _join_socks5_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
                           payload: bytes) -> bytes | None:
         """Return a SOCKS5 RFC 1929 login sent to port 1080 once it is whole."""
@@ -2231,6 +2287,7 @@ class Collector:
         binary = binary or self._join_stomp_frame(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_socks5_auth(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_nats_connect(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_xmpp_auth(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
