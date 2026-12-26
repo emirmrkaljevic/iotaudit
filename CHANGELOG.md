@@ -3,6 +3,15 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.54] - 2026-12-26
+
+### Fixed
+
+- FTP PASS commands on TCP ports 21 and 2121, POP3 PASS commands on TCP port 110, IMAP LOGIN and AUTHENTICATE PLAIN commands on TCP port 143, and SMTP AUTH PLAIN and AUTH LOGIN commands on TCP ports 25, 587 and 2525 are now reassembled across split TCP segments before checking for plaintext credentials, including logins sent to a server on the device.
+- IRC logins on TCP port 6667 split after earlier registration lines such as CAP, NICK or USER are now detected, and IRCv3 message tags and source prefixes before the command are skipped.
+- NNTP logins on TCP port 119 split after AUTHINFO USER or other earlier commands are now detected, and a two-step AUTHINFO SASL PLAIN exchange with the base64 response on the next client line is now checked.
+- XMPP SASL PLAIN logins on TCP port 5222 pipelined after the opening stream header, and namespace-prefixed <sasl:auth> stanzas, are now detected.
+
 ## [0.1.53] - 2026-12-25
 
 ### Added
