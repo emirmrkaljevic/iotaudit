@@ -506,6 +506,39 @@ def parse_pop3_auth(payload: bytes, dport: int) -> str | None:
     return None
 
 
+IMAP_LINE_MAX = 4096
+
+
+def _imap_auth_start(payload: bytes) -> bool:
+    """True when a TCP payload to port 143 looks like the start of IMAP text commands.
+
+    Clients send CAPABILITY or STARTTLS before LOGIN, and a segment can end
+    inside the tag or the command word, so any IMAP-looking text is tracked.
+    """
+    text = payload.lstrip()
+    if not text or b"\x00" in payload[:128]:
+        return False
+    return text[:1].isalnum() or text[:1] == b"."
+
+
+def _imap_auth_done(data: bytes) -> bool:
+    """True once a complete IMAP LOGIN or AUTHENTICATE PLAIN command line has arrived.
+
+    Earlier lines such as CAPABILITY do not end tracking, and a login line
+    split before its line end keeps waiting for the rest.
+    """
+    for raw in data.split(b"\n")[:-1]:
+        parts = raw.rstrip(b"\r").strip().split(None, 3)
+        if len(parts) < 2:
+            continue
+        cmd = parts[1].lower()
+        if cmd == b"login":
+            return True
+        if cmd == b"authenticate" and len(parts) >= 3 and parts[2].lower() == b"plain":
+            return True
+    return False
+
+
 def parse_imap_auth(payload: bytes, dport: int) -> str | None:
     """Return the plaintext IMAP login method seen on port 143, or None.
 
@@ -1733,7 +1766,7 @@ def _cleartext_auth_kinds(payload: bytes, port: int, request: bytes | None = Non
         parse_ftp_auth(binary or payload, port),
         parse_smtp_auth(payload, port),
         parse_pop3_auth(binary or payload, port),
-        parse_imap_auth(payload, port),
+        parse_imap_auth(binary or payload, port),
         parse_sip_auth(request or payload),
         parse_redis_auth(binary or payload, port),
         parse_ldap_simple_bind(binary or payload, port),
@@ -1958,6 +1991,8 @@ class Collector:
         self._ftp_pending: dict[tuple, list] = {}
         # POP3 PASS commands split across TCP segments: same key -> [next seq, bytes]
         self._pop3_pending: dict[tuple, list] = {}
+        # IMAP LOGIN commands split across TCP segments: same key -> [next seq, bytes]
+        self._imap_pending: dict[tuple, list] = {}
         # SOCKS5 RFC 1929 logins split across TCP segments: same key -> [next seq, bytes]
         self._socks5_pending: dict[tuple, list] = {}
         # Redis AUTH commands split across TCP segments: same key -> [next seq, bytes]
@@ -2066,6 +2101,8 @@ class Collector:
                 binary = binary or self._join_ftp_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                        int(l4.seq), payload)
                 binary = binary or self._join_pop3_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
+                                                        int(l4.seq), payload)
+                binary = binary or self._join_imap_auth(ip.src, int(l4.sport), ip.dst, int(l4.dport),
                                                         int(l4.seq), payload)
             elif payload and payload[0] & 0x80 and not is_private(ip.dst):
                 hello = self._quic.feed((ip.src, int(l4.sport), ip.dst, int(l4.dport)), payload)
@@ -2201,6 +2238,7 @@ class Collector:
             binary = binary or self._join_nntp_auth(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_ftp_auth(src, sport, dst, dport, seq, payload)
             binary = binary or self._join_pop3_auth(src, sport, dst, dport, seq, payload)
+            binary = binary or self._join_imap_auth(src, sport, dst, dport, seq, payload)
         elif payload[0] & 0x80:
             hello = self._quic.feed((src, sport, dst, dport), payload)
         fields = client_hello_fields(hello or payload) if proto == "tcp" or hello else None
@@ -2467,6 +2505,14 @@ class Collector:
         return self._join_split(self._pop3_pending, (src, sport, dst, dport), seq, payload,
                                 _pop3_auth_start, _pop3_auth_done, POP3_LINE_MAX)
 
+    def _join_imap_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
+                        payload: bytes) -> bytes | None:
+        """Return an IMAP login command sent to port 143 once the line ends."""
+        if dport not in _IMAP_PORTS:
+            return None
+        return self._join_split(self._imap_pending, (src, sport, dst, dport), seq, payload,
+                                _imap_auth_start, _imap_auth_done, IMAP_LINE_MAX)
+
     def _join_socks5_auth(self, src: str, sport: int, dst: str, dport: int, seq: int,
                           payload: bytes) -> bytes | None:
         """Return a SOCKS5 RFC 1929 login sent to port 1080 once it is whole."""
@@ -2593,6 +2639,7 @@ class Collector:
         binary = binary or self._join_nntp_auth(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_ftp_auth(peer, peer_port, device, device_port, seq, payload)
         binary = binary or self._join_pop3_auth(peer, peer_port, device, device_port, seq, payload)
+        binary = binary or self._join_imap_auth(peer, peer_port, device, device_port, seq, payload)
         kinds = _cleartext_auth_kinds(payload, device_port, request, mqtt, peer_port, binary)
         if not kinds:
             return
