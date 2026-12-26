@@ -738,7 +738,7 @@ def _imap_scan(data: bytes) -> tuple[bool, bool]:
             if line_end == -1:
                 return False, True
             mech = parts[2].split(None, 1)[0].lower() if len(parts) >= 3 else b""
-            if mech == b"plain":
+            if mech in (b"plain", b"login"):
                 return False, False
             pos = line_end + 1
             continue
@@ -766,10 +766,10 @@ def _imap_auth_done(data: bytes) -> bool:
 def parse_imap_auth(payload: bytes, dport: int) -> str | None:
     """Return the plaintext IMAP login method seen on port 143, or None.
 
-    Checks only the command verb (LOGIN or AUTHENTICATE PLAIN) after the
-    client tag and never reads or stores credentials. LOGIN is also recognised
-    when the user name or the password is sent as an IMAP literal on the
-    following lines, and an empty quoted or zero-length literal password is
+    Checks only the command verb (LOGIN, AUTHENTICATE PLAIN or AUTHENTICATE
+    LOGIN) after the client tag and never reads or stores credentials. LOGIN is
+    also recognised when the user name or the password is sent as an IMAP literal on
+    the following lines, and an empty quoted or zero-length literal password is
     not counted as a password.
     """
     if dport not in _IMAP_PORTS or not payload or b"\x00" in payload[:128]:
@@ -781,8 +781,12 @@ def parse_imap_auth(payload: bytes, dport: int) -> str | None:
         parts = raw.rstrip(b"\r").strip().split(None, 3)
         if len(parts) < 3:
             continue
-        if parts[1].lower() == b"authenticate" and parts[2].lower() == b"plain":
-            return "IMAP AUTHENTICATE PLAIN"
+        if parts[1].lower() == b"authenticate":
+            mech = parts[2].lower()
+            if mech == b"plain":
+                return "IMAP AUTHENTICATE PLAIN"
+            if mech == b"login":
+                return "IMAP AUTHENTICATE LOGIN"
     return None
 
 
