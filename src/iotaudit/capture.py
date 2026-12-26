@@ -432,6 +432,22 @@ def _pop3_auth_start(payload: bytes) -> bool:
     return text[:1].isalpha()
 
 
+def _pop3_sasl_kind(line: bytes) -> str | None:
+    """'POP3 AUTH PLAIN' or 'POP3 AUTH LOGIN' for a POP3 AUTH command line, else None.
+
+    A bare AUTH command only lists mechanisms and is not a login.
+    """
+    parts = line.strip().split(None, 2)
+    if len(parts) < 2 or parts[0].lower() != b"auth":
+        return None
+    mech = parts[1].lower()
+    if mech == b"plain":
+        return "POP3 AUTH PLAIN"
+    if mech == b"login":
+        return "POP3 AUTH LOGIN"
+    return None
+
+
 def _pop3_auth_done(data: bytes) -> bool:
     """True once a complete POP3 PASS command line has arrived.
 
@@ -441,6 +457,8 @@ def _pop3_auth_done(data: bytes) -> bool:
     for raw in data.split(b"\n")[:-1]:
         line = raw.rstrip(b"\r").lstrip()
         if line[:4].lower() == b"pass" and (len(line) == 4 or line[4:5] in (b" ", b"\t")):
+            return True
+        if _pop3_sasl_kind(line) is not None:
             return True
     return False
 
@@ -532,6 +550,9 @@ def parse_pop3_auth(payload: bytes, dport: int) -> str | None:
         line = raw.rstrip(b"\r")
         if len(line) >= 5 and line[:5].lower() == b"pass " and line[5:].strip():
             return "POP3 password"
+        sasl = _pop3_sasl_kind(line)
+        if sasl:
+            return sasl
     return None
 
 
