@@ -550,40 +550,238 @@ def _imap_auth_start(payload: bytes) -> bool:
     return text[:1].isalnum() or text[:1] == b"."
 
 
-def _imap_auth_done(data: bytes) -> bool:
-    """True once a complete IMAP LOGIN or AUTHENTICATE PLAIN command line has arrived.
+def _imap_literal_header(data: bytes, pos: int) -> tuple[int, int] | None | bool:
+    """Read an IMAP literal marker such as {12}, {12+} or ~{12} at pos.
 
-    Earlier lines such as CAPABILITY do not end tracking, and a login line
-    split before its line end keeps waiting for the rest.
+    Returns (octet count, index after the CRLF that ends the marker line), None
+    when the marker is cut off, or False when there is no valid marker.
     """
-    for raw in data.split(b"\n")[:-1]:
-        parts = raw.rstrip(b"\r").strip().split(None, 3)
+    if data[pos:pos + 1] == b"~":
+        pos += 1
+    if data[pos:pos + 1] != b"{":
+        return False
+    end = data.find(b"}", pos + 1)
+    if end == -1:
+        return None if len(data) - pos <= 12 else False
+    digits = data[pos + 1:end]
+    if digits[-1:] in (b"+", b"-"):
+        digits = digits[:-1]
+    if not digits.isdigit() or len(digits) > 10:
+        return False
+    after = end + 1
+    if data[after:after + 1] == b"\r":
+        after += 1
+    if after >= len(data):
+        return None
+    if data[after:after + 1] != b"\n":
+        return False
+    return int(digits), after + 1
+
+
+def _imap_read_astring(data: bytes, pos: int) -> tuple[str, int]:
+    """Read one IMAP LOGIN argument (atom, quoted string or literal) at pos.
+
+    Returns ("value", end) for a non-empty argument, ("empty", end) for an empty
+    quoted string or a zero-length literal, ("incomplete", pos) when the argument
+    or a literal's octets are cut off, and ("bad", pos) when it is not an
+    argument. Only the length of the argument is used; its bytes are not kept.
+    """
+    n = len(data)
+    if pos >= n:
+        return "incomplete", pos
+    c = data[pos:pos + 1]
+    if c == b'"':
+        i = pos + 1
+        empty = True
+        while i < n:
+            ch = data[i:i + 1]
+            if ch == b"\\":
+                if i + 1 >= n:
+                    return "incomplete", pos
+                empty = False
+                i += 2
+                continue
+            if ch == b'"':
+                return ("empty" if empty else "value"), i + 1
+            if ch in (b"\r", b"\n"):
+                return "bad", pos
+            empty = False
+            i += 1
+        return "incomplete", pos
+    if c in (b"{", b"~"):
+        lit = _imap_literal_header(data, pos)
+        if lit is None:
+            return "incomplete", pos
+        if lit is False:
+            return "bad", pos
+        size, start = lit
+        if start + size > n:
+            return "incomplete", pos
+        return ("empty" if size == 0 else "value"), start + size
+    i = pos
+    while i < n and data[i:i + 1] not in b" \t\r\n()":
+        i += 1
+    if i == pos:
+        return "bad", pos
+    if i >= n:
+        # The atom may continue in the next segment.
+        return "incomplete", pos
+    return "value", i
+
+
+def _imap_skip_line_end(data: bytes, pos: int) -> int | None:
+    """Index after the line end at pos, None if cut off, -1 if other bytes follow."""
+    while pos < len(data) and data[pos:pos + 1] in b" \t":
+        pos += 1
+    if pos >= len(data):
+        return None
+    if data[pos:pos + 1] == b"\r":
+        pos += 1
+        if pos >= len(data):
+            return None
+    if data[pos:pos + 1] != b"\n":
+        return -1
+    return pos + 1
+
+
+def _imap_login_state(data: bytes, pos: int) -> tuple[str, int]:
+    """Check the arguments of an IMAP LOGIN command that starts at pos.
+
+    Returns ("yes", end) when a non-empty password argument is present,
+    ("no", end) when the command is complete without one, ("incomplete", pos)
+    when more bytes are needed, and ("bad", pos) when the syntax is not LOGIN.
+    """
+    while pos < len(data) and data[pos:pos + 1] in b" \t":
+        pos += 1
+    user, pos = _imap_read_astring(data, pos)
+    if user in ("incomplete", "bad"):
+        return user, pos
+    if pos < len(data) and data[pos:pos + 1] not in b" \t\r\n":
+        return "bad", pos
+    while pos < len(data) and data[pos:pos + 1] in b" \t":
+        pos += 1
+    if pos >= len(data):
+        return "incomplete", pos
+    if data[pos:pos + 1] in b"\r\n":
+        end = _imap_skip_line_end(data, pos)
+        return ("incomplete", pos) if end is None else ("no", end)
+    passwd, pos = _imap_read_astring(data, pos)
+    if passwd in ("incomplete", "bad"):
+        return passwd, pos
+    end = _imap_skip_line_end(data, pos)
+    if end is None:
+        return "incomplete", pos
+    if end == -1:
+        return "bad", pos
+    return ("yes" if passwd == "value" else "no"), end
+
+
+def _imap_skip_other_command(data: bytes, pos: int) -> int | None:
+    """Index after the command that starts at pos, skipping literals and quoted strings.
+
+    None means the command is cut off.
+    """
+    n = len(data)
+    while pos < n:
+        c = data[pos:pos + 1]
+        if c == b'"':
+            state, end = _imap_read_astring(data, pos)
+            if state == "incomplete":
+                return None
+            pos = end if state != "bad" else pos + 1
+            continue
+        if c in (b"{", b"~"):
+            lit = _imap_literal_header(data, pos)
+            if lit is None:
+                return None
+            if lit:
+                size, start = lit
+                if start + size > n:
+                    return None
+                pos = start + size
+                continue
+        if c == b"\n":
+            return pos + 1
+        pos += 1
+    return None
+
+
+def _imap_scan(data: bytes) -> tuple[bool, bool]:
+    """Scan client IMAP commands.
+
+    Returns (LOGIN with a non-empty password seen, still waiting for more bytes).
+    """
+    pos = 0
+    n = len(data)
+    while pos < n:
+        line_end = data.find(b"\n", pos)
+        head = data[pos:line_end if line_end != -1 else n]
+        parts = head.rstrip(b"\r").strip().split(None, 2)
         if len(parts) < 2:
+            if line_end == -1:
+                # A tag or command word may be cut off.
+                return False, True
+            pos = line_end + 1
             continue
         cmd = parts[1].lower()
         if cmd == b"login":
-            return True
-        if cmd == b"authenticate" and len(parts) >= 3 and parts[2].lower() == b"plain":
-            return True
-    return False
+            arg_at = pos + head.find(parts[1]) + len(parts[1])
+            state, end = _imap_login_state(data, arg_at)
+            if state == "yes":
+                return True, False
+            if state == "incomplete":
+                return False, True
+            if state == "no":
+                pos = end
+                continue
+        elif cmd == b"authenticate":
+            if line_end == -1:
+                return False, True
+            mech = parts[2].split(None, 1)[0].lower() if len(parts) >= 3 else b""
+            if mech == b"plain":
+                return False, False
+            pos = line_end + 1
+            continue
+        elif line_end == -1 and (b"login".startswith(cmd) or b"authenticate".startswith(cmd)):
+            return False, True
+        nxt = _imap_skip_other_command(data, pos)
+        if nxt is None:
+            return False, True
+        pos = nxt
+    return False, False
+
+
+def _imap_auth_done(data: bytes) -> bool:
+    """True once a complete IMAP LOGIN or AUTHENTICATE PLAIN command has arrived.
+
+    Earlier lines such as CAPABILITY do not end tracking, and a login line
+    split before its line end keeps waiting for the rest. A LOGIN whose user
+    name or password is an IMAP literal keeps waiting until the literal octets
+    and the end of the command have arrived.
+    """
+    found, waiting = _imap_scan(data)
+    return found or not waiting
 
 
 def parse_imap_auth(payload: bytes, dport: int) -> str | None:
     """Return the plaintext IMAP login method seen on port 143, or None.
 
     Checks only the command verb (LOGIN or AUTHENTICATE PLAIN) after the
-    client tag and never reads or stores credentials.
+    client tag and never reads or stores credentials. LOGIN is also recognised
+    when the user name or the password is sent as an IMAP literal on the
+    following lines, and an empty quoted or zero-length literal password is
+    not counted as a password.
     """
     if dport not in _IMAP_PORTS or not payload or b"\x00" in payload[:128]:
         return None
+    found, _waiting = _imap_scan(payload)
+    if found:
+        return "IMAP LOGIN"
     for raw in payload.split(b"\n", 10)[:10]:
         parts = raw.rstrip(b"\r").strip().split(None, 3)
         if len(parts) < 3:
             continue
-        cmd = parts[1].lower()
-        if cmd == b"login" and len(parts) >= 4 and parts[2] and parts[3]:
-            return "IMAP LOGIN"
-        if cmd == b"authenticate" and parts[2].lower() == b"plain":
+        if parts[1].lower() == b"authenticate" and parts[2].lower() == b"plain":
             return "IMAP AUTHENTICATE PLAIN"
     return None
 
