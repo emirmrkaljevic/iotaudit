@@ -770,8 +770,27 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _invalid_device_values(values) -> list[str]:
+    "--device values that are not IPv4 or IPv6 addresses."
+    import ipaddress
+
+    bad = []
+    for value in values or []:
+        try:
+            ipaddress.ip_address(str(value).split("%", 1)[0])
+        except ValueError:
+            bad.append(str(value))
+    return bad
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    chosen = getattr(args, "device", None)
+    # profile export has a positional "device" that may be an index or vendor.
+    bad = _invalid_device_values(chosen if isinstance(chosen, list) else None)
+    if bad:
+        print(f"error: --device expects an IP address, got {bad[0]!r}", file=sys.stderr)
+        return 2
     try:
         return args.func(args)
     except (RuntimeError, ValueError, NotImplementedError, PermissionError) as e:
