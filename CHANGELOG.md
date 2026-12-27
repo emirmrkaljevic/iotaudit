@@ -3,6 +3,22 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.55] - 2026-12-27
+
+### Added
+
+- IMAP LOGIN commands on TCP port 143 that send the user name or password as a literal are now flagged, including literals that continue on later lines.
+- IMAP AUTHENTICATE LOGIN exchanges on TCP port 143 are now flagged as plaintext logins, including commands split across TCP segments.
+- POP3 AUTH PLAIN and AUTH LOGIN commands on TCP port 110 are now flagged as plaintext logins, including commands split across TCP segments or sent after CAPA.
+
+### Fixed
+
+- Plaintext credential findings no longer repeat a word, so the report says "HTTP query credentials" instead of "HTTP query credentials credentials" and "FTP password" instead of "FTP password credentials".
+- Plaintext credential findings list only the ports on which the credentials were seen, not every port used with the same address.
+- The limited visibility note no longer says "no DNS/SNI seen" when the device did send DNS queries; it now says the destinations could not be matched to names and lists the queried names.
+- An output path that cannot be written (a missing folder or a directory) now gives a short error instead of a traceback.
+- A --device value that is not an IP address is now rejected with a short error instead of a warning that no traffic was found.
+
 ## [0.1.54] - 2026-12-26
 
 ### Fixed
