@@ -258,13 +258,30 @@ def findings_for(device) -> list[dict]:
     dests = list(device.destinations.values())
     named = sum(1 for d in dests if d.domains)
     if dests and named == 0:
-        f.append({
-            "severity": "info",
-            "title": "Limited visibility (no DNS/SNI seen)",
-            "detail": "Only IP destinations were observed. Grade reflects limited data, "
-                      "not a clean bill of health. Capture longer or trigger the app once.",
-            "category": "coverage", "confidence": "certain",
-        })
+        queried = sorted(getattr(device, "dns_queries", None) or ())
+        if queried:
+            # The device did send DNS queries, so "no DNS seen" would be wrong.
+            # The names just could not be tied to the addresses it contacted.
+            shown = ", ".join(queried[:3]) + (", ..." if len(queried) > 3 else "")
+            f.append({
+                "severity": "info",
+                "title": "Limited visibility (destinations not matched to names)",
+                "detail": f"Only IP destinations were observed, and none of them could be matched "
+                          f"to a name. The device did send {len(queried)} DNS "
+                          f"quer{'y' if len(queried) == 1 else 'ies'} ({shown}), listed under DNS "
+                          "queries. The answers may be missing from the capture, or the device "
+                          "may have resolved the names earlier or through encrypted DNS.",
+                "category": "coverage", "confidence": "certain",
+                "evidence": {"dns_queries": len(queried)},
+            })
+        else:
+            f.append({
+                "severity": "info",
+                "title": "Limited visibility (no DNS/SNI seen)",
+                "detail": "Only IP destinations were observed. Grade reflects limited data, "
+                          "not a clean bill of health. Capture longer or trigger the app once.",
+                "category": "coverage", "confidence": "certain",
+            })
     hint = getattr(device, "_soft_hint", None)
     if hint:
         f.append({
