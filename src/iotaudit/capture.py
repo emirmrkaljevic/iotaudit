@@ -1755,8 +1755,14 @@ def parse_nats_auth(payload: bytes, dport: int) -> str | None:
         return None
     if not isinstance(obj, dict):
         return None
+    # The NATS server decodes CONNECT options with encoding/json, which matches
+    # field names case-insensitively, so "Pass" or "AUTH_TOKEN" log in too.
+    # When keys differ only by case, the last one wins, as in encoding/json.
+    fields: dict[str, object] = {}
+    for key, value in obj.items():
+        fields[key.lower()] = value
     for field in ("auth_token", "pass", "jwt"):
-        val = obj.get(field)
+        val = fields.get(field)
         if isinstance(val, str) and val.strip():
             return "NATS CONNECT"
     return None

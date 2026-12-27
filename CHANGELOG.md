@@ -3,6 +3,12 @@
 All notable changes to iotaudit are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- NATS CONNECT frames on TCP port 4222 whose JSON keys use a different case, such as "Pass" or "AUTH_TOKEN", are now flagged as plaintext logins. When keys differ only by case, the last one is used, as the NATS server does.
+
 ## [0.1.55] - 2026-12-27
 
 ### Added
