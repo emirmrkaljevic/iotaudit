@@ -79,10 +79,16 @@ def _finish(col, args, meta) -> int:
         except (OSError, UnicodeError, ValueError) as exc:
             compare_error = exc
     json_path = args.json or str(Path(args.out).with_suffix(".json"))
-    Path(json_path).write_text(json.dumps(devices, indent=2))
     out = Path(args.out)
     html = render_html(devices, meta)
-    out.write_text(html, encoding="utf-8")
+    try:
+        Path(json_path).write_text(json.dumps(devices, indent=2))
+        out.write_text(html, encoding="utf-8")
+    except OSError as exc:
+        target = exc.filename or json_path
+        reason = exc.strerror or str(exc)
+        print(f"error: cannot write {target}: {reason}", file=sys.stderr)
+        return 1
     from .ha import human_stream, scripting_exit
 
     human = human_stream(args)
