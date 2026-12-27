@@ -60,6 +60,11 @@ def _apply_flow(d: Destination, f) -> None:
         d.ech_names |= {n for n in map(host_name, f.ech_names) if n}
     d.plaintext_auth |= set(getattr(f, "plaintext_auth", ()) or ())
     d.plaintext_auth_in |= set(getattr(f, "plaintext_auth_in", ()) or ())
+    if getattr(f, "plaintext_auth", None) and (f.packets or not f.packets_in):
+        # Remember the service port that carried the credentials, so the finding
+        # does not list every other port used with the same address. A flow with
+        # only inbound packets is keyed by the peer's own port, so it is skipped.
+        d.__dict__.setdefault("plaintext_auth_ports", set()).add(f.dport)
     for k, v in (f.series or {}).items():
         d.series[k] = d.series.get(k, 0) + v
     d.__dict__.setdefault("_transports", set()).add((f.dport, f.proto))
@@ -545,6 +550,8 @@ def _add_ipv6_destinations(col, devices: dict, by_mac: dict) -> None:
                 inbound_auth = {k for k in (getattr(f, "plaintext_auth", ()) or ())
                                 if k.startswith("SNMP")}
                 d.plaintext_auth |= inbound_auth
+                if inbound_auth:
+                    d.__dict__.setdefault("plaintext_auth_ports", set()).add(port)
                 # Other credentials in a request sent to the device (a login to
                 # its web page, RTSP stream or FTP server) are kept apart from
                 # the credentials the device sends.
