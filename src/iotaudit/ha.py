@@ -150,6 +150,12 @@ def write_ha_summary(path: str | Path, summary: dict) -> Path:
     return dest
 
 
+def _count(n: int, noun: str, plural: str | None = None) -> str:
+    """'1 device' or '3 devices', for short summaries."""
+    word = noun if n == 1 else (plural or noun + "s")
+    return f"{n} {word}"
+
+
 CSV_FIELDS = ["name", "ip", "grade", "findings", "changed", "status"]
 
 
@@ -176,9 +182,9 @@ def summary_markdown(summary: dict) -> str:
         return str(value).replace("|", "\\|").replace("\n", " ")
 
     lines = [
-        f"iotaudit summary: {summary.get('devices', 0)} devices, "
+        f"iotaudit summary: {_count(summary.get('devices', 0) or 0, 'device')}, "
         f"worst grade {summary.get('worst_grade') or 'n/a'}, "
-        f"{summary.get('findings', 0)} finding{'' if summary.get('findings') == 1 else 's'}",
+        f"{_count(summary.get('findings', 0) or 0, 'finding')}",
         "",
         "| " + " | ".join(CSV_FIELDS) + " |",
         "|" + "---|" * len(CSV_FIELDS),

@@ -12,6 +12,7 @@ All notable changes to iotaudit are documented here. This project follows
 ### Fixed
 
 - NATS CONNECT frames on TCP port 4222 whose JSON keys use a different case, such as "Pass" or "AUTH_TOKEN", are now flagged as plaintext logins. When keys differ only by case, the last one is used, as the NATS server does.
+- The analyze and auto summary lines and the Markdown export now use singular words for a count of one, for example "1 destination, 1 finding" instead of "1 destinations, 1 findings".
 
 ## [0.1.55] - 2026-12-27
 

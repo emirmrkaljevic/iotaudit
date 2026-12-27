@@ -28,6 +28,7 @@ from .consent import require_consent
 from .diff import audit_from_devices, diff_audits, format_diff, load_audit
 from .discover import arp_sweep, format_table
 from .enrich import Geo
+from .ha import _count
 from .pdf import PdfExtraMissing, write_pdf
 from .report import render_html
 
@@ -332,14 +333,14 @@ def _audited(devices: list[dict]) -> list[dict]:
 def summary_line(device: dict) -> str:
     head = device.get("verdict") or f"grade {device.get('grade')}"
     hints = device.get("known_issue_hints") or []
-    hint_note = f", {len(hints)} known-issue hint(s)" if hints else ""
+    hint_note = f", {_count(len(hints), 'known-issue hint')}" if hints else ""
     label = device.get("looks_like")
     prefix = f"{label}. " if label else ""
     destinations = device.get("destinations") or []
     findings = device.get("findings") or []
     return (
         f"{device['ip']:<16} {prefix}{head}  "
-        f"({len(destinations)} destinations, {len(findings)} findings{hint_note})"
+        f"({_count(len(destinations), 'destination')}, {_count(len(findings), 'finding')}{hint_note})"
     )
 
 

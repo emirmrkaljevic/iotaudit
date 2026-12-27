@@ -89,15 +89,15 @@ def _finish(col, args, meta) -> int:
         reason = exc.strerror or str(exc)
         print(f"error: cannot write {target}: {reason}", file=sys.stderr)
         return 1
-    from .ha import human_stream, scripting_exit
+    from .ha import _count, human_stream, scripting_exit
 
     human = human_stream(args)
     for d in devices:
         head = d.get("verdict") or f"grade {d['grade']}"
         hints = d.get("known_issue_hints") or []
-        hint_note = f", {len(hints)} known-issue hint(s)" if hints else ""
-        print(f"{d['ip']:<16} {head}  ({len(d['destinations'])} destinations, "
-              f"{len(d['findings'])} findings{hint_note})", file=human)
+        hint_note = f", {_count(len(hints), 'known-issue hint')}" if hints else ""
+        print(f"{d['ip']:<16} {head}  ({_count(len(d['destinations']), 'destination')}, "
+              f"{_count(len(d['findings']), 'finding')}{hint_note})", file=human)
     print(f"Report written to {out.resolve()}", file=human)
     print(f"JSON written to {Path(json_path).resolve()}", file=human)
     if getattr(args, "pdf", False):
