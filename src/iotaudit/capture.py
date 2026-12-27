@@ -1838,11 +1838,56 @@ def _irc_auth_start(payload: bytes) -> bool:
     return _IRC_TEXT_COMMAND.match(text) is not None
 
 
+def _irc_strip_prefix(line: bytes) -> bytes:
+    """IRC line without IRCv3 message tags and an optional source prefix."""
+    while line.startswith((b"@", b":")):
+        _prefix, space, rest = line.partition(b" ")
+        if not space:
+            return b""
+        line = rest.lstrip()
+    return line
+
+
+def _irc_sasl_plain_response(data: bytes) -> bool:
+    """True once a SASL PLAIN exchange in IRC client data carries a password.
+
+    After AUTHENTICATE PLAIN the client sends its base64 response in one or
+    more AUTHENTICATE lines. Only complete response lines are checked.
+    """
+    plain = False
+    chunks: list[bytes] = []
+    for raw in data.split(b"\n")[:-1]:
+        line = _irc_strip_prefix(raw.rstrip(b"\r").strip())
+        parts = line.split(None, 2)
+        if len(parts) < 2 or parts[0].lower() != b"authenticate":
+            continue
+        arg = parts[1].lstrip(b":")
+        if not plain:
+            plain = arg.lower() == b"plain" and len(parts) == 2
+            continue
+        if len(parts) != 2:
+            plain, chunks = False, []
+            continue
+        if arg == b"*":
+            # The client aborted the exchange.
+            plain, chunks = False, []
+            continue
+        if arg != b"+":
+            chunks.append(arg)
+        if arg == b"+" or len(arg) < 400:
+            # A chunk shorter than 400 bytes, or a "+", ends the response.
+            if _sasl_plain_has_password(b"".join(chunks)):
+                return True
+            plain, chunks = False, []
+    return False
+
+
 def _irc_auth_done(data: bytes) -> bool:
     """True once a complete IRC login command line has arrived.
 
     Earlier lines such as CAP LS or NICK do not end tracking, and a login
-    command split before its line end keeps waiting for the rest.
+    command split before its line end keeps waiting for the rest. After
+    AUTHENTICATE PLAIN, tracking continues until the SASL response lines end.
     """
     for line in data.split(b"\n")[:-1]:
         parts = line.strip().split()
@@ -1859,15 +1904,17 @@ def _irc_auth_done(data: bytes) -> bool:
             return True
         if cmd == b"privmsg" and len(parts) >= 2 and parts[1].lower() == b"nickserv":
             return True
-    return False
+    return _irc_sasl_plain_response(data)
 
 
 def parse_irc_auth(payload: bytes, dport: int) -> str | None:
-    """'IRC password' when plaintext IRC PASS, OPER or NickServ IDENTIFY sends a password.
+    """IRC credential kind when a plaintext IRC login sends a password.
 
-    Covers alert bots, scripts and compromised IoT devices on TCP port 6667.
-    Empty passwords and normal channel traffic are ignored. Never returns or
-    stores credentials.
+    Returns 'IRC password' for PASS, OPER or NickServ IDENTIFY, and 'IRC SASL
+    PLAIN' when a SASL PLAIN exchange after AUTHENTICATE PLAIN carries a
+    password. Covers alert bots, scripts and compromised IoT devices on TCP
+    port 6667. Empty passwords and normal channel traffic are ignored. Never
+    returns or stores credentials.
     """
     if dport not in _IRC_PORTS or not payload or b"\x00" in payload[:128]:
         return None
@@ -1900,6 +1947,8 @@ def parse_irc_auth(payload: bytes, dport: int) -> str | None:
             rparts = rest.split(None, 2)
             if len(rparts) >= 2 and rparts[0].lower() == b"identify" and rparts[1].strip():
                 return "IRC password"
+    if _irc_sasl_plain_response(payload):
+        return "IRC SASL PLAIN"
     return None
 
 

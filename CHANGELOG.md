@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- IRC SASL PLAIN logins on TCP port 6667 are now flagged as plaintext logins, including exchanges whose AUTHENTICATE response is split across TCP segments or sent in several 400-byte chunks.
+
 ### Fixed
 
 - NATS CONNECT frames on TCP port 4222 whose JSON keys use a different case, such as "Pass" or "AUTH_TOKEN", are now flagged as plaintext logins. When keys differ only by case, the last one is used, as the NATS server does.
