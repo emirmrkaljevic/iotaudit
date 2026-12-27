@@ -326,12 +326,12 @@ def findings_for(device) -> list[dict]:
             sent = sorted(k for k in d.plaintext_auth
                           if not k.startswith(("Telnet", "SNMP")))
             if sent:
-                kinds = ", ".join(sent)
+                kinds = _credential_phrase(sent)
                 f.append({
                     "severity": "high",
                     "title": "Credentials sent unencrypted",
-                    "detail": f"Sent {kinds} credentials without encryption to {label} "
-                              f"(ports {sorted(d.ports)}). Anyone on the same network or path "
+                    "detail": f"Sent {kinds} without encryption to {label} "
+                              f"(ports {_auth_ports(d)}). Anyone on the same network or path "
                               "can read them (credential values are not stored).",
                     "category": "credential", "confidence": "certain",
                     "evidence": {"methods": sent},
@@ -448,12 +448,12 @@ def findings_for(device) -> list[dict]:
             sent = sorted(k for k in d.plaintext_auth
                           if not k.startswith(("Telnet", "SNMP")))
             if sent:
-                sent_kinds = ", ".join(sent)
+                sent_kinds = _credential_phrase(sent)
                 f.append({
                     "severity": "high",
                     "title": "Credentials sent unencrypted",
-                    "detail": f"Sent {sent_kinds} credentials without encryption to {label} on the local "
-                              f"network (ports {sorted(d.ports)}). Anyone on the same network "
+                    "detail": f"Sent {sent_kinds} without encryption to {label} on the local "
+                              f"network (ports {_auth_ports(d)}). Anyone on the same network "
                               "can read them (credential values are not stored).",
                     "category": "credential", "confidence": "certain",
                     "evidence": {"methods": sent, "lan": True},
@@ -661,12 +661,28 @@ def _snmp_finding(methods: list[str], label: str, *, remote: bool) -> dict:
     }
 
 
+def _credential_phrase(methods: list[str]) -> str:
+    """Join credential kinds, adding the word credentials only when no kind names one.
+
+    Kinds such as "HTTP query credentials" or "FTP password" already say what
+    was sent, so "HTTP query credentials credentials" is avoided.
+    """
+    listed = ", ".join(methods)
+    if any(word in m.lower() for m in methods for word in ("credential", "password")):
+        return listed
+    return listed + " credentials"
+
+
+def _auth_ports(d) -> list[int]:
+    """Ports on which the plaintext credentials were seen, or all ports if unknown."""
+    ports = d.__dict__.get("plaintext_auth_ports")
+    return sorted(ports) if ports else sorted(d.ports)
+
+
 def _received_finding(kinds: set[str], label: str, *, lan: bool) -> dict:
     """Finding for credentials a peer sent in the clear to the device itself."""
     methods = sorted(kinds)
-    listed = ", ".join(methods)
-    if not all(m.endswith("credentials") for m in methods):
-        listed += " credentials"
+    listed = _credential_phrase(methods)
     where = " on the local network" if lan else ""
     return {
         "severity": "high",
