@@ -5,6 +5,8 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.1.56] - 2026-12-28
+
 ### Added
 
 - A --geoip file that does not exist or is not a readable country database is now reported with a warning, on stderr and in the report.
