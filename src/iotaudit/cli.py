@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import subprocess
 import sys
@@ -304,6 +305,9 @@ def add_ha_mqtt_args(sp) -> None:
 
 
 def cmd_capture(args) -> int:
+    if args.duration < 1:
+        print("error: --duration must be at least 1 second.", file=sys.stderr)
+        return 2
     if not require_consent(args.i_own_this_network):
         print("Consent not given; aborting.", file=sys.stderr)
         return 2
@@ -462,9 +466,18 @@ def cmd_credcheck(args) -> int:
 
 
 def cmd_upnp(args) -> int:
+    import math
+
     from .upnp import audit
 
-    u = audit(timeout=args.timeout)
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        print("error: --timeout must be a number of seconds greater than 0.", file=sys.stderr)
+        return 2
+    try:
+        u = audit(timeout=args.timeout)
+    except (OverflowError, ValueError):
+        print(f"error: --timeout {args.timeout:g} is too large.", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(u, indent=2))
         return 0
@@ -529,7 +542,20 @@ def cmd_mcp(args) -> int:
 def cmd_web(args) -> int:
     from .web import serve
 
-    serve(port=args.port, lan=args.lan, token=args.token, reports_dir=args.reports_dir)
+    if not 1 <= args.port <= 65535:
+        print("error: --port must be between 1 and 65535.", file=sys.stderr)
+        return 2
+    try:
+        serve(port=args.port, lan=args.lan, token=args.token, reports_dir=args.reports_dir)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            print(f"error: port {args.port} is already in use. Try another --port.",
+                  file=sys.stderr)
+        else:
+            target = exc.filename or args.reports_dir
+            print(f"error: cannot start the web UI: {target}: {exc.strerror or exc}",
+                  file=sys.stderr)
+        return 1
     return 0
 
 

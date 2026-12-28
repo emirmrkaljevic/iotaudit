@@ -5,6 +5,12 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A web --port outside 1 to 65535, a port that is already in use, or a --reports-dir that cannot be created now gives a short error instead of a traceback.
+- A upnp --timeout of 0 or less, or one that is not a finite number or is too large, now gives a short error instead of a traceback.
+- A capture --duration below 1 second is now rejected with a short error before the consent prompt.
+
 ## [0.1.56] - 2026-12-28
 
 ### Added
