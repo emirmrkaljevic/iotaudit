@@ -35,6 +35,44 @@ import yaml
 from .enrich import suffix_match
 
 
+class ProfileError(ValueError):
+    """An extra profile file or directory given with --profiles cannot be used."""
+
+
+def _check_profile(prof: object, name: str) -> dict:
+    """Return the profile if it has the expected shape, else raise ProfileError."""
+    if not isinstance(prof, dict):
+        raise ProfileError(f"profile {name} must be a YAML mapping with an id and a match section")
+    match = prof.get("match")
+    if match is not None and not isinstance(match, dict):
+        raise ProfileError(f"profile {name}: match must list mac_vendors, domains or hostnames")
+    for kind, values in (match or {}).items():
+        if values is not None and (not isinstance(values, list)
+                                   or not all(isinstance(v, (str, int)) for v in values)):
+            raise ProfileError(f"profile {name}: match.{kind} must be a list of strings")
+    for key in ("expected_domains", "expected_ports"):
+        values = prof.get(key)
+        if values is not None and not isinstance(values, list):
+            raise ProfileError(f"profile {name}: {key} must be a list")
+    return prof
+
+
+def _load_extra_profile(path: Path) -> dict:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeError as exc:
+        raise ProfileError(f"profile {path.name} is not UTF-8 text") from exc
+    except OSError as exc:
+        raise ProfileError(f"cannot read profile {path.name}: {exc.strerror or exc}") from exc
+    try:
+        prof = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}" if mark is not None else ""
+        raise ProfileError(f"profile {path.name} is not valid YAML{where}") from exc
+    return _check_profile(prof, path.name)
+
+
 def load_profiles(extra_dir: str | None = None) -> list[dict]:
     profiles = []
     pkg = resources.files("iotaudit") / "profiles"
@@ -42,8 +80,11 @@ def load_profiles(extra_dir: str | None = None) -> list[dict]:
         if entry.name.endswith((".yaml", ".yml")):
             profiles.append(yaml.safe_load(entry.read_text(encoding="utf-8")))
     if extra_dir:
-        for p in sorted(Path(extra_dir).glob("*.y*ml")):
-            profiles.append(yaml.safe_load(p.read_text(encoding="utf-8")))
+        folder = Path(extra_dir).expanduser()
+        if not folder.is_dir():
+            raise ProfileError(f"--profiles {extra_dir}: not a directory")
+        for p in sorted(folder.glob("*.y*ml")):
+            profiles.append(_load_extra_profile(p))
     return profiles
 
 
