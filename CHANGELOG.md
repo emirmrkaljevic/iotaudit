@@ -7,10 +7,17 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Added
 
+- A --geoip file that does not exist or is not a readable country database is now reported with a warning, on stderr and in the report.
+
 - IRC SASL PLAIN logins on TCP port 6667 are now flagged as plaintext logins, including exchanges whose AUTHENTICATE response is split across TCP segments or sent in several 400-byte chunks.
 
 ### Fixed
 
+- Findings now name ports in plain words, for example "(port 80)" or "(ports 80 and 443)", instead of a Python list such as "(ports [80])".
+- Findings, summaries, the HTML report and cut-off capture warnings now use singular words for a count of one, for example "1 destination" instead of "1 destination(s)".
+- A --profiles directory that does not exist, or an extra profile file that is not valid YAML or does not have the profile format, now gives a short error instead of being ignored or ending in a traceback.
+- Output paths that cannot be written by report, redact, export, profile export or PDF export now give a short error instead of a traceback.
+- export no longer crashes on a saved audit whose device has no grade.
 - NATS CONNECT frames on TCP port 4222 whose JSON keys use a different case, such as "Pass" or "AUTH_TOKEN", are now flagged as plaintext logins. When keys differ only by case, the last one is used, as the NATS server does.
 - The analyze and auto summary lines and the Markdown export now use singular words for a count of one, for example "1 destination, 1 finding" instead of "1 destinations, 1 findings".
 

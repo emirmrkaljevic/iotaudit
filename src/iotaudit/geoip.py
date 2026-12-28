@@ -187,3 +187,25 @@ def update_mmdb(
         return dest, stamp
     detail = "; ".join(errors) if errors else "no URL worked"
     raise RuntimeError(f"could not download a DB-IP country lite database ({detail})")
+
+
+def explicit_geoip_warning(explicit: str | None) -> str | None:
+    """Explain when the --geoip file cannot be used, so countries are not silently wrong."""
+    if not explicit:
+        return None
+    path = Path(explicit).expanduser()
+    if not path.is_file():
+        what = "is a directory" if path.is_dir() else "was not found"
+        return (f"The --geoip file {explicit} {what}, so the default country database "
+                f"is used instead.")
+    try:
+        import maxminddb
+
+        with maxminddb.open_database(str(path)):
+            pass
+    except ImportError:
+        return None
+    except Exception:  # noqa: BLE001  any unreadable database
+        return (f"The --geoip file {explicit} is not a readable country database, "
+                f"so the report has no destination countries.")
+    return None
