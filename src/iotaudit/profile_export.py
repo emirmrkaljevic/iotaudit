@@ -49,6 +49,9 @@ def _devices(data: Any) -> list[dict]:
     for index, device in enumerate(devices, start=1):
         if not isinstance(device, dict):
             raise ValueError(f"device {index} is not an object")
+    from .diff import check_device_fields
+
+    check_device_fields(devices)
     return devices
 
 

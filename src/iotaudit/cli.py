@@ -169,6 +169,9 @@ def _html_for_report_input(path: Path, *, redact: bool = False) -> str:
         devices = data
     else:
         raise ValueError("report JSON must be a list of devices")
+    from .diff import check_device_fields
+
+    check_device_fields(devices)
     try:
         return render_html(devices, meta)
     except TemplateError as exc:

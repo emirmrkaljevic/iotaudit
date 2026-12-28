@@ -73,6 +73,42 @@ def load_audit(path: str | Path) -> Audit:
         raise ValueError(f"{file.name}: {exc}") from exc
 
 
+_LIST_FIELDS = ("findings", "open_ports", "known_issue_hints", "dns_queries", "destinations",
+                "lan_peers", "broadcasts", "bursts", "dns_bypass", "destination_countries",
+                "traffic_patterns")
+_DICT_FIELDS = ("ipv6", "series_total", "device_type")
+
+
+def check_device_fields(devices: list) -> None:
+    """Raise ValueError when a saved device has a field of the wrong type.
+
+    A hand-edited or damaged audit, for example one whose findings are a number
+    instead of a list, used to end in a traceback in report, export, diff and
+    profile export. Missing fields are left alone, and so are null values,
+    except for ipv6, where null breaks the report.
+    """
+    for index, device in enumerate(devices, start=1):
+        if not isinstance(device, dict):
+            continue
+        for name in _LIST_FIELDS:
+            value = device.get(name)
+            if value is not None and not isinstance(value, list):
+                raise ValueError(f"device {index}: {name} must be a list")
+        for name in _DICT_FIELDS:
+            value = device.get(name)
+            if name == "ipv6" and "ipv6" in device and value is None:
+                # The report checks "any_ipv6_seen" in ipv6, which fails on null.
+                raise ValueError(f"device {index}: ipv6 must be an object")
+            if value is not None and not isinstance(value, dict):
+                raise ValueError(f"device {index}: {name} must be an object")
+        ip = device.get("ip")
+        if ip is not None and not isinstance(ip, str):
+            raise ValueError(f"device {index}: ip must be a string")
+        mac = device.get("mac")
+        if mac is not None and not isinstance(mac, str):
+            raise ValueError(f"device {index}: mac must be a string")
+
+
 def audit_from_json(data: object) -> Audit:
     """Accept a device list, one device object, or ``{"devices": [...], "upnp": ...}``."""
     upnp_by_ip: dict[str, list[dict]] = {}
@@ -90,6 +126,7 @@ def audit_from_json(data: object) -> Audit:
     for index, device in enumerate(devices, start=1):
         if not isinstance(device, dict):
             raise ValueError(f"device {index} is not an object")
+    check_device_fields(devices)
     return Audit(devices=list(devices), upnp_by_ip=upnp_by_ip)
 
 
