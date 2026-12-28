@@ -17,6 +17,7 @@ from .capture import Collector, build_bpf, coverage_warnings, from_pcap, live
 from .consent import require_consent
 from .diff import audit_from_devices, diff_audits, diff_results, format_diff, load_audit
 from .enrich import Geo
+from .geoip import explicit_geoip_warning
 from .pcapcheck import truncation_warning
 from .pdf import PdfExtraMissing, write_pdf
 from .report import render_html
@@ -66,6 +67,9 @@ def _finish(col, args, meta) -> int:
         cut = truncation_warning(source)
         if cut:
             warnings.append(cut)
+    geo_note = explicit_geoip_warning(getattr(args, "geoip", None))
+    if geo_note:
+        warnings.append(geo_note)
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
     if warnings:
@@ -117,6 +121,18 @@ def _finish(col, args, meta) -> int:
         rc = 1 if result["security_relevant"] else 0
         return scripting_exit(args, devices, result, rc)
     return scripting_exit(args, devices, None, 0)
+
+
+def _write_output(dest: Path, text: str, *, make_parents: bool = False) -> str | None:
+    """Write text to dest. Return a short error message when the path cannot be written."""
+    try:
+        if make_parents:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        target = exc.filename if isinstance(exc, PermissionError) and exc.filename else dest
+        return f"error: cannot write {target}: {exc.strerror or exc}"
+    return None
 
 
 def _emit_pdf(html: str, pdf_path: Path) -> bool:
@@ -185,7 +201,10 @@ def cmd_report(args) -> int:
             return 1
         print(f"PDF written to {dest.resolve()}")
         return 0
-    dest.write_text(html, encoding="utf-8")
+    problem = _write_output(dest, html)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 1
     print(f"Redacted HTML report written to {dest.resolve()}")
     return 0
 
@@ -206,7 +225,10 @@ def cmd_redact(args) -> int:
     if dest.resolve() == src.resolve():
         print("error: output path is the same as the input.", file=sys.stderr)
         return 2
-    dest.write_text(json.dumps(redact_audit(data), indent=2) + "\n", encoding="utf-8")
+    problem = _write_output(dest, json.dumps(redact_audit(data), indent=2) + "\n")
+    if problem:
+        print(problem, file=sys.stderr)
+        return 1
     print(f"Redacted copy written to {dest.resolve()}")
     print("Make a shareable report from it: iotaudit report --pdf " + dest.name)
     return 0
@@ -242,13 +264,19 @@ def cmd_export(args) -> int:
             from pathlib import Path
 
             dest = Path(args.out).expanduser()
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(text, encoding="utf-8")
+            problem = _write_output(dest, text, make_parents=True)
+            if problem:
+                print(problem, file=sys.stderr)
+                return 1
             print(f"{args.format.upper()} summary written to {dest.resolve()}")
         else:
             sys.stdout.write(text)
     elif args.out:
-        dest = write_ha_summary(args.out, summary)
+        try:
+            dest = write_ha_summary(args.out, summary)
+        except OSError as exc:
+            print(f"error: cannot write {args.out}: {exc.strerror or exc}", file=sys.stderr)
+            return 1
         print(f"Home Assistant summary written to {dest.resolve()}")
     elif not getattr(args, "ha_mqtt", None):
         print(json.dumps(summary, indent=2))
@@ -533,8 +561,10 @@ def cmd_profile_export(args) -> int:
         return 1
     if args.out:
         dest = Path(args.out).expanduser()
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(yaml_text, encoding="utf-8")
+        problem = _write_output(dest, yaml_text, make_parents=True)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
         print(f"Draft profile written to {dest.resolve()}")
     else:
         if not yaml_text.endswith("\n"):

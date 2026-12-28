@@ -21,7 +21,7 @@ _GRADES = "ABCDEF"
 
 def worst_grade(devices: list[dict]) -> str | None:
     """Worst letter grade in the list. A is best, F is worst."""
-    grades = [d.get("grade") for d in devices if d.get("grade") in _GRADES]
+    grades = [g for d in devices if isinstance(g := d.get("grade"), str) and g in _GRADES]
     if not grades:
         return None
     return max(grades, key=_GRADES.index)
