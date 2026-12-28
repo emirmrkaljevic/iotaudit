@@ -6,6 +6,7 @@ import base64
 import ipaddress
 import json
 import re
+import zlib
 from collections.abc import Iterable
 
 from .defrag import Defragmenter
@@ -968,6 +969,31 @@ def _decode_chunked(body: bytes) -> bytes:
     return bytes(out)
 
 
+def _decode_content_encoding(body: bytes, encoding: bytes) -> bytes:
+    """Body of a request sent with Content-Encoding gzip or deflate, decompressed.
+
+    Only the first part is decompressed, up to HTTP_BODY_MAX bytes, so a small
+    compressed body cannot expand without limit. A body that is cut off or not
+    valid compressed data gives whatever could be decompressed. Other encodings
+    return the body unchanged.
+    """
+    codings = [c.strip().lower() for c in encoding.split(b",") if c.strip()]
+    if len(codings) != 1 or codings[0] not in (b"gzip", b"x-gzip", b"deflate"):
+        return body
+    if codings[0] == b"deflate":
+        # zlib wrapper, or raw deflate from clients that leave it out.
+        for wbits in (zlib.MAX_WBITS, -zlib.MAX_WBITS):
+            try:
+                return zlib.decompressobj(wbits).decompress(body, HTTP_BODY_MAX)
+            except zlib.error:
+                continue
+        return body
+    try:
+        return zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(body, HTTP_BODY_MAX)
+    except zlib.error:
+        return body
+
+
 def parse_http_body_creds(data: bytes) -> str | None:
     """'HTTP form credentials' or 'HTTP JSON credentials' when a plaintext
     POST, PUT or PATCH body carries a non-empty password or token field.
@@ -986,6 +1012,10 @@ def parse_http_body_creds(data: bytes) -> str | None:
         # The first chunk size sits in front of the first field, so a form
         # whose first field is the password was missed without decoding.
         body = _decode_chunked(body)
+    encoding = headers.get(b"content-encoding", b"")
+    if encoding:
+        # A compressed login body hid its field names from the checks below.
+        body = _decode_content_encoding(body, encoding)
     ctype = headers.get(b"content-type", b"").lower()
     stripped = body.lstrip()
     if b"multipart/form-data" in ctype:

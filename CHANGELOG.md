@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- Plaintext HTTP login bodies sent with Content-Encoding gzip or deflate are now decompressed before the password field check, so compressed form, JSON and XML logins are flagged. Only the first part, up to the existing body size limit, is decompressed.
+
 ### Fixed
 
 - A web --port outside 1 to 65535, a port that is already in use, or a --reports-dir that cannot be created now gives a short error instead of a traceback.
@@ -626,3 +630,4 @@ does on the network and gives it an A-F grade with a one-page HTML report.
 - Two Wi-Fi clients can exchange media without it passing through your computer (client
   isolation), so "not observed" never means "did not happen". Capture at the router for ground
   truth. iotaudit reports indicators from observed traffic, not proof of vendor wrongdoing.
+- A saved audit whose device has a field of the wrong type, for example findings as a number or ipv6 as null, now gives a short error in report, export, diff and profile export instead of a traceback.
