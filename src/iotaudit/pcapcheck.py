@@ -31,6 +31,10 @@ def _count(n: int, noun: str) -> str:
     return f"{n} complete {noun}" if n == 1 else f"{n} complete {noun}s"
 
 
+def _bytes(n: int) -> str:
+    return "1 byte" if n == 1 else f"{n} bytes"
+
+
 def _after(n: int, noun: str) -> str:
     return " at the start of the file" if n == 0 else f" after {_count(n, noun)}"
 
@@ -78,7 +82,7 @@ def _check_pcap_records(f, endian: str) -> str | None:
         payload = _read(f, caplen)
         if len(payload) < caplen:
             missing = caplen - len(payload)
-            return (f"The last packet in the capture file is incomplete ({missing} byte(s) "
+            return (f"The last packet in the capture file is incomplete ({_bytes(missing)} "
                     f"missing{_after(records, 'packet')}). The capture was probably "
                     f"stopped while writing or the file was copied incompletely.")
         records += 1
@@ -109,7 +113,7 @@ def _check_pcapng_stream(f, first4: bytes) -> str | None:
             order = _read(f, 4)
             if len(order) < 4:
                 return (f"The last block in the capture file is incomplete "
-                        f"({4 - len(order)} byte(s) missing{_after(blocks, 'block')}). "
+                        f"({_bytes(4 - len(order))} missing{_after(blocks, 'block')}). "
                         f"The capture was probably stopped while writing or the file "
                         f"was copied incompletely.")
             endian = ">" if order == _PCAPNG_BYTE_ORDER[::-1] else "<"
@@ -122,7 +126,7 @@ def _check_pcapng_stream(f, first4: bytes) -> str | None:
         if len(rest) < block_len - already:
             missing = (block_len - already) - len(rest)
             return (f"The last block in the capture file is incomplete ({missing} "
-                    f"byte(s) missing{_after(blocks, 'block')}). The capture was probably "
+                    f"{_bytes(missing)} missing{_after(blocks, 'block')}). The capture was probably "
                     f"stopped while writing or the file was copied incompletely.")
         blocks += 1
 

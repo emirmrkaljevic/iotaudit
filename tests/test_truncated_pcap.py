@@ -49,7 +49,7 @@ def test_cut_inside_last_packet_is_reported(tmp_path):
     msg = truncation_warning(path)
     assert msg is not None
     assert "last packet" in msg and "incomplete" in msg
-    assert "30 byte(s) missing after 3 complete packets" in msg
+    assert "30 bytes missing after 3 complete packets" in msg
 
 
 def test_cut_inside_record_header_is_reported(tmp_path):
@@ -66,7 +66,7 @@ def test_big_endian_cut_file_is_reported(tmp_path):
     path = _pcap(tmp_path, "be.pcap", endian=">")
     path.write_bytes(path.read_bytes()[:-10])
     msg = truncation_warning(path)
-    assert msg is not None and "10 byte(s) missing" in msg
+    assert msg is not None and "10 bytes missing" in msg
 
 
 def test_impossible_record_length_is_damaged(tmp_path):
@@ -135,7 +135,7 @@ def test_gzip_of_cut_pcap_is_reported(tmp_path):
     path = _gzip_copy(src, tmp_path / "cut.pcap.gz")
     msg = truncation_warning(path)
     assert msg is not None
-    assert "last packet" in msg and "30 byte(s) missing after 3 complete packets" in msg
+    assert "last packet" in msg and "30 bytes missing after 3 complete packets" in msg
 
 
 def test_cut_gzip_wrapper_is_reported(tmp_path):

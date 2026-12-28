@@ -19,6 +19,7 @@ from .enrich import (
     is_special_use,
     public_dns_org,
 )
+from .ha import _count
 from .hints import affects_grade
 from .traffic import PATTERN_DISPLAY
 
@@ -116,7 +117,7 @@ def _pattern_sentence(label: str, where: str, count: int, confidence: str, mixed
         else f"Confidence: {confidence}."
     )
     return (
-        f"Pattern looks like {display} ({where}, {count} destination(s)). "
+        f"Pattern looks like {display} ({where}, {_count(count, 'destination')}). "
         f"{conf} Indicator only, not proof of what was sent."
     )
 
@@ -303,7 +304,7 @@ def findings_for(device) -> list[dict]:
         f.append({
             "severity": "info",
             "title": "Encryption not verified",
-            "detail": f"{len(unverified)} destination(s) had no TLS handshake and no payload "
+            "detail": f"{_count(len(unverified), 'destination')} had no TLS handshake and no payload "
                       f"iotaudit could inspect: {'; '.join(labels[:5])}"
                       f"{' and more' if len(labels) > 5 else ''}. "
                       "This traffic is not counted as encrypted.",
@@ -322,7 +323,7 @@ def findings_for(device) -> list[dict]:
                 f.append({
                     "severity": "high",
                     "title": "Unencrypted traffic to the internet",
-                    "detail": f"Plaintext traffic to {label} (ports {sorted(d.ports)}){frac_s}. "
+                    "detail": f"Plaintext traffic to {label} ({_ports_phrase(d.ports)}){frac_s}. "
                               f"{d.encryption_detail or ''}",
                 })
         elif d.encryption_kind in ("stun", "ntp"):
@@ -333,7 +334,7 @@ def findings_for(device) -> list[dict]:
             f.append({
                 "severity": "medium",
                 "title": "Non-standard encryption (custom protocol), unverified",
-                "detail": f"Traffic to {label} (ports {sorted(d.ports)}) looks encrypted by entropy "
+                "detail": f"Traffic to {label} ({_ports_phrase(d.ports)}) looks encrypted by entropy "
                           f"but is not TLS. {d.encryption_detail or ''}",
                 "confidence": "medium",
             })
@@ -348,7 +349,7 @@ def findings_for(device) -> list[dict]:
                     "severity": "high",
                     "title": "Credentials sent unencrypted",
                     "detail": f"Sent {kinds} without encryption to {label} "
-                              f"(ports {_auth_ports(d)}). Anyone on the same network or path "
+                              f"({_ports_phrase(_auth_ports(d))}). Anyone on the same network or path "
                               "can read them (credential values are not stored).",
                     "category": "credential", "confidence": "certain",
                     "evidence": {"methods": sent},
@@ -470,7 +471,7 @@ def findings_for(device) -> list[dict]:
                     "severity": "high",
                     "title": "Credentials sent unencrypted",
                     "detail": f"Sent {sent_kinds} without encryption to {label} on the local "
-                              f"network (ports {_auth_ports(d)}). Anyone on the same network "
+                              f"network ({_ports_phrase(_auth_ports(d))}). Anyone on the same network "
                               "can read them (credential values are not stored).",
                     "category": "credential", "confidence": "certain",
                     "evidence": {"methods": sent, "lan": True},
@@ -515,7 +516,7 @@ def findings_for(device) -> list[dict]:
     country_rows, unresolved_countries = destination_country_summary(dests)
     if country_rows:
         parts = [
-            f"{c['country']} ({c['bytes_out']} bytes out, {c['destinations']} destination(s))"
+            f"{c['country']} ({c['bytes_out']} bytes out, {_count(c['destinations'], 'destination')})"
             for c in country_rows
         ]
         detail = (
@@ -524,7 +525,7 @@ def findings_for(device) -> list[dict]:
             "(an observed fact), not a guess, and not a judgement about where you live."
         )
         if unresolved_countries:
-            detail += f" {unresolved_countries} destination(s) had no country on file."
+            detail += f" {_count(unresolved_countries, 'destination')} had no country on file."
         f.append({
             "severity": "info",
             "title": "Cloud servers outside the local network",
@@ -631,7 +632,7 @@ def findings_for(device) -> list[dict]:
         f.append({
             "severity": "info",
             "title": "IPv6 traffic observed",
-            "detail": f"{ipv6.get('flows', 0)} IPv6 flow(s), {ipv6.get('bytes', 0)} bytes "
+            "detail": f"{_count(ipv6.get('flows', 0), 'IPv6 flow')}, {ipv6.get('bytes', 0)} bytes "
                       f"({ipv6.get('link_local_bytes', 0)} on link-local fe80::); "
                       f"NDP neighbor-discovery messages: {ipv6_ndp}. IPv6 enrichment "
                       "(country/org) is limited; link-local P2P between two Wi-Fi clients may not "
@@ -688,6 +689,16 @@ def _credential_phrase(methods: list[str]) -> str:
     if any(word in m.lower() for m in methods for word in ("credential", "password")):
         return listed
     return listed + " credentials"
+
+
+def _ports_phrase(ports) -> str:
+    """'port 80', 'ports 80 and 443' or 'ports 21, 80 and 443' for finding text."""
+    listed = [str(p) for p in sorted(ports)]
+    if len(listed) == 1:
+        return f"port {listed[0]}"
+    if not listed:
+        return "no ports"
+    return "ports " + ", ".join(listed[:-1]) + f" and {listed[-1]}"
 
 
 def _auth_ports(d) -> list[int]:
@@ -774,7 +785,7 @@ def summarize(device) -> str:
             + "."
         )
     if unresolved_countries:
-        bits.append(f"{unresolved_countries} internet destination(s) had no country on file.")
+        bits.append(f"{_count(unresolved_countries, 'internet destination')} had no country on file.")
     patterns = traffic_pattern_summary(dests, list(device.lan_peers.values()))
     if patterns:
         bits.append(
@@ -819,15 +830,17 @@ def summarize(device) -> str:
         bits.append(f"Uploads while app idle: {device.idle_upload}.")
     if device.bursts:
         active = sum(1 for b in device.bursts if b["kind"] == "active")
-        bits.append(f"Traffic pattern: {active} active burst(s) detected.")
+        word = "burst" if active == 1 else "bursts"
+        bits.append(f"Traffic pattern: {active} active {word} detected.")
     customs = [d for d in dests if d.encryption_kind == "custom-encryption"]
     if customs:
         bits.append(
-            f"{len(customs)} destination(s) look like custom/non-TLS encryption (unverified)."
+            f"{_count(len(customs), 'destination')} "
+            f"{'looks' if len(customs) == 1 else 'look'} like custom/non-TLS encryption (unverified)."
         )
     unknown = [d for d in dests if _encryption_unverified(d)]
     if unknown:
-        bits.append(f"Encryption not verified for {len(unknown)} destination(s).")
+        bits.append(f"Encryption not verified for {_count(len(unknown), 'destination')}.")
     return " ".join(bits)
 
 

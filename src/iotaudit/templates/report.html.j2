@@ -65,7 +65,7 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
     <p class="muted">Countries of servers this device contacted, from a local lookup of the IP. This is an observed fact.</p>
     <ul>
       {% for c in d.destination_countries %}
-      <li><b>{{ c.country }}</b>: {{ c.destinations }} destination(s),
+      <li><b>{{ c.country }}</b>: {{ c.destinations }} destination{{ "" if c.destinations == 1 else "s" }},
           {{ c.bytes_out }} bytes out / {{ c.bytes_in }} bytes in{% if c.orgs %},
           {{ c.orgs|join(", ") }}{% endif %}</li>
       {% endfor %}
@@ -75,7 +75,7 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
     <p class="muted">No country was on file for the internet destinations seen on this run.</p>
     {% endif %}
     {% if d.destinations_without_country %}
-    <p class="muted">{{ d.destinations_without_country }} internet destination(s) had no country on file.</p>
+    <p class="muted">{{ d.destinations_without_country }} internet destination{{ "" if d.destinations_without_country == 1 else "s" }} had no country on file.</p>
     {% endif %}
     {% if d.traffic_patterns %}
     <p><b>Traffic patterns</b> <span class="indicator">indicator</span></p>
@@ -92,7 +92,7 @@ All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
   </div>
   {% endif %}
   {% if d.idle_upload %}<p><b>Uploads while app idle:</b> {{ d.idle_upload }}</p>{% endif %}
-  {% if d.ipv6 and d.ipv6.any_ipv6_seen %}<p class="muted"><b>IPv6:</b> {{ d.ipv6.flows }} flow(s),
+  {% if d.ipv6 and d.ipv6.any_ipv6_seen %}<p class="muted"><b>IPv6:</b> {{ d.ipv6.flows }} flow{{ "" if d.ipv6.flows == 1 else "s" }},
   {{ d.ipv6.bytes }} bytes ({{ d.ipv6.link_local_bytes }} on link-local fe80::); NDP messages:
   {% set n = d.ipv6.ndp %}{{ (n.ns or 0) + (n.na or 0) + (n.rs or 0) + (n.ra or 0) + (n.redirect or 0) }}
   (NS {{ n.ns or 0 }}, NA {{ n.na or 0 }}), neighbours {{ d.ipv6.neighbors }}.</p>

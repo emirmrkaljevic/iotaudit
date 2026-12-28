@@ -31,7 +31,7 @@ def test_lan_peer_lists_only_the_port_with_the_login():
     dev = next(d for d in build_devices(col, None) if d.ip == DEV)
     found = _cred(dev)
     assert len(found) == 1
-    assert "(ports [80])" in found[0]["detail"]
+    assert "(port 80)" in found[0]["detail"]
     assert 8080 not in found[0]["evidence"].get("ports", [80])
 
 
@@ -42,7 +42,7 @@ def test_internet_destination_lists_only_the_port_with_the_login():
     dev = next(d for d in build_devices(col, None) if d.ip == DEV)
     found = _cred(dev)
     assert len(found) == 1
-    assert "(ports [21])" in found[0]["detail"]
+    assert "(port 21)" in found[0]["detail"]
 
 
 def test_login_to_device_web_page_does_not_list_the_client_port():
