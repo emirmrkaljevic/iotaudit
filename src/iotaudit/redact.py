@@ -62,6 +62,8 @@ class Redactor:
         self.macs: dict[str, str] = {}
         self.names: dict[str, str] = {}
         self._name_labels: dict[str, str] = {}
+        self._compiled = None
+        self._compiled_count = 0
 
     def ip(self, text: str) -> str:
         addr = _parse_ip(text)
@@ -117,14 +119,41 @@ class Redactor:
     def hostnames(self, value: str) -> str:
         if not self._name_labels:
             return value
-        # One pass, longest name first, so a replacement is never replaced again.
-        ordered = sorted(self._name_labels, key=len, reverse=True)
-        pattern = re.compile("|".join(f"({re.escape(n)})" for n in ordered), re.IGNORECASE)
+        if self._compiled is None or self._compiled_count != len(self._name_labels):
+            self._compiled = self._compile_hostnames()
+            self._compiled_count = len(self._name_labels)
+        pattern, entries = self._compiled
 
         def replace(m: re.Match) -> str:
-            return self._name_labels[ordered[(m.lastindex or 1) - 1]]
+            return entries[(m.lastindex or 1) - 1][1]
 
         return pattern.sub(replace, value)
+
+    def _compile_hostnames(self):
+        # One pass, longest name first, so a replacement is never replaced again.
+        entries = [(n, label, False) for n, label in self._name_labels.items()]
+        seen = set(self._name_labels)
+        # The same device can appear as kitchen-cam in one place and
+        # kitchen-cam.local in another.
+        for n, label in self._name_labels.items():
+            bare = n.rstrip(".")
+            if bare.endswith(".local"):
+                alias = bare[:-len(".local")]
+            elif "." not in bare:
+                alias = bare + ".local"
+            else:
+                continue
+            if alias and alias not in self._name_labels and alias not in seen:
+                entries.append((alias, label, True))
+                seen.add(alias)
+        entries.sort(key=lambda e: len(e[0]), reverse=True)
+        parts = []
+        for n, _, bounded in entries:
+            escaped = re.escape(n)
+            if bounded:
+                escaped = rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])"
+            parts.append(f"({escaped})")
+        return re.compile("|".join(parts), re.IGNORECASE), entries
 
     def walk(self, obj, key: str | None = None):
         if isinstance(obj, dict):

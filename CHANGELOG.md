@@ -11,6 +11,8 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- Redacted audits now hide both forms of a device name, for example kitchen-cam and kitchen-cam.local, under the same label.
+
 - Redacted audits now hide a local hostname whatever capital letters it is written with, and use one label for all spellings of the same name.
 
 - Redacted audits now also hide local IP addresses written as reverse DNS names (in-addr.arpa and ip6.arpa), using the same label as the address itself.
