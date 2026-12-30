@@ -11,6 +11,8 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- Redacted audits now hide a local hostname whatever capital letters it is written with, and use one label for all spellings of the same name.
+
 - Redacted audits now also hide local IP addresses written as reverse DNS names (in-addr.arpa and ip6.arpa), using the same label as the address itself.
 
 - A web --port outside 1 to 65535, a port that is already in use, or a --reports-dir that cannot be created now gives a short error instead of a traceback.

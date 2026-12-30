@@ -61,6 +61,7 @@ class Redactor:
         self.ips: dict[str, str] = {}
         self.macs: dict[str, str] = {}
         self.names: dict[str, str] = {}
+        self._name_labels: dict[str, str] = {}
 
     def ip(self, text: str) -> str:
         addr = _parse_ip(text)
@@ -77,9 +78,12 @@ class Redactor:
         return self.macs[key]
 
     def name(self, text: str) -> str:
-        if text not in self.names:
-            self.names[text] = f"host-{len(self.names) + 1}"
-        return self.names[text]
+        # DNS names are case insensitive, so Kitchen-Cam and kitchen-cam are one device.
+        key = text.lower()
+        if key not in self._name_labels:
+            self._name_labels[key] = f"host-{len(self._name_labels) + 1}"
+            self.names[text] = self._name_labels[key]
+        return self._name_labels[key]
 
     def reverse_name(self, m: re.Match) -> str:
         parts = m.group(0).split(".")[:-2]
@@ -108,9 +112,19 @@ class Redactor:
             end = m.end()
         pieces.append(self.addresses(value[end:]))
         value = "".join(pieces)
-        for real, label in sorted(self.names.items(), key=lambda kv: len(kv[0]), reverse=True):
-            value = value.replace(real, label)
-        return value
+        return self.hostnames(value)
+
+    def hostnames(self, value: str) -> str:
+        if not self._name_labels:
+            return value
+        # One pass, longest name first, so a replacement is never replaced again.
+        ordered = sorted(self._name_labels, key=len, reverse=True)
+        pattern = re.compile("|".join(f"({re.escape(n)})" for n in ordered), re.IGNORECASE)
+
+        def replace(m: re.Match) -> str:
+            return self._name_labels[ordered[(m.lastindex or 1) - 1]]
+
+        return pattern.sub(replace, value)
 
     def walk(self, obj, key: str | None = None):
         if isinstance(obj, dict):
