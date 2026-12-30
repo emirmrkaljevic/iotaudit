@@ -85,6 +85,12 @@ def _finish(col, args, meta) -> int:
             compare_error = exc
     json_path = args.json or str(Path(args.out).with_suffix(".json"))
     out = Path(args.out)
+    if meta.get("pcap_path"):
+        outputs = [Path(json_path), out]
+        if getattr(args, "pdf", False):
+            outputs.append(out.with_suffix(".pdf"))
+        if any(_collides_with_input(dest, meta["pcap_path"]) for dest in outputs):
+            return 2
     html = render_html(devices, meta)
     try:
         Path(json_path).write_text(json.dumps(devices, indent=2))
@@ -122,6 +128,24 @@ def _finish(col, args, meta) -> int:
         rc = 1 if result["security_relevant"] else 0
         return scripting_exit(args, devices, result, rc)
     return scripting_exit(args, devices, None, 0)
+
+
+def _same_file(dest: Path, src: Path) -> bool:
+    """True when two paths name the same file, including symbolic and hard links."""
+    if dest.resolve() == src.resolve():
+        return True
+    try:
+        return dest.samefile(src)
+    except OSError:
+        return False
+
+
+def _collides_with_input(dest: Path, *sources) -> bool:
+    for source in sources:
+        if source and _same_file(dest, Path(source)):
+            print("error: output path is the same as the input.", file=sys.stderr)
+            return True
+    return False
 
 
 def _write_output(dest: Path, text: str, *, make_parents: bool = False) -> str | None:
@@ -192,7 +216,7 @@ def cmd_report(args) -> int:
         dest = Path(args.out) if args.out else src.with_suffix(".pdf")
     else:
         dest = Path(args.out) if args.out else src.with_name(src.stem + ".redacted.html")
-    if dest.resolve() == src.resolve():
+    if _same_file(dest, src):
         print("error: output path is the same as the input.", file=sys.stderr)
         return 2
     try:
@@ -226,7 +250,7 @@ def cmd_redact(args) -> int:
         print("error: not an iotaudit JSON audit", file=sys.stderr)
         return 1
     dest = Path(args.out) if args.out else src.with_name(src.stem + ".redacted.json")
-    if dest.resolve() == src.resolve():
+    if _same_file(dest, src):
         print("error: output path is the same as the input.", file=sys.stderr)
         return 2
     problem = _write_output(dest, json.dumps(redact_audit(data), indent=2) + "\n")
@@ -259,6 +283,11 @@ def cmd_export(args) -> int:
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    if args.out:
+        import pathlib
+
+        if _collides_with_input(pathlib.Path(args.out).expanduser(), args.audit, args.compare):
+            return 2
     summary = ha_summary(new.devices, diff)
     if args.redact:
         summary = redact_summary(summary)
@@ -501,9 +530,19 @@ def cmd_upnp(args) -> int:
     return 0
 
 
+def _analyze_output_collides(args) -> bool:
+    out = Path(args.out)
+    outputs = [Path(args.json or str(out.with_suffix(".json"))), out]
+    if getattr(args, "pdf", False):
+        outputs.append(out.with_suffix(".pdf"))
+    return any(_collides_with_input(dest, args.pcap) for dest in outputs)
+
+
 def cmd_analyze(args) -> int:
     from scapy.error import Scapy_Exception
 
+    if _analyze_output_collides(args):
+        return 2
     try:
         col = from_pcap(args.pcap, Collector(args.device))
     except (OSError, Scapy_Exception) as exc:
@@ -590,6 +629,8 @@ def cmd_profile_export(args) -> int:
         return 1
     if args.out:
         dest = Path(args.out).expanduser()
+        if _collides_with_input(dest, src):
+            return 2
         problem = _write_output(dest, yaml_text, make_parents=True)
         if problem:
             print(problem, file=sys.stderr)
