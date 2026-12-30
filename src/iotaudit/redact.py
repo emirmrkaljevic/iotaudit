@@ -19,8 +19,11 @@ _MAC = re.compile(r"(?<![^\W_])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![^\W_])
 _IPV4 = re.compile(r"(?<![^\W_])(?:\d{1,3}\.){3}\d{1,3}(?![^\W_])")
 _IPV6 = re.compile(
     r"(?<![0-9A-Za-z:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}"
-    r"(?:%[0-9A-Za-z._-]+)?(?![0-9A-Za-z:])"
+    r"(?:%[0-9A-Za-z._-]+(?![0-9A-Za-z._%-])|(?![0-9A-Za-z:]))"
 )
+# A local IPv6 address can follow a label (ip:fe80::1) or precede punctuation.
+_V6_RUN = re.compile(r"[A-Za-z0-9_]*(?::[A-Za-z0-9_]*)+(?:%[0-9A-Za-z._-]+)?")
+_URL_SEPARATORS = frozenset("/:=[]?&#@,.;-_+ \"'<>()!*")
 # Reverse DNS writes the address backwards, for example 50.0.168.192.in-addr.arpa.
 _REVERSE = re.compile(
     r"(?<![0-9A-Za-z.])(?:(?:\d{1,3}\.){4}in-addr\.arpa|(?:[0-9A-Fa-f]\.){32}ip6\.arpa)(?![0-9A-Za-z])",
@@ -36,6 +39,53 @@ _CAPTURE_DROP = frozenset({"iface", "interface", "ssid", "pcap"})
 # "port-scan", and a destination may include an HTTP path.
 _META_ONLY_DROP = frozenset({"source", "path"})
 _META_DROP = _CAPTURE_DROP | _META_ONLY_DROP
+
+
+class _EncodedText:
+    """Inspect URL-encoded separators while preserving everything not redacted."""
+
+    def __init__(self, value: str):
+        self.chars: list[str] = []
+        self.orig: list[str] = []
+        i = 0
+        while i < len(value):
+            encoded = value[i:i + 3]
+            decoded = None
+            if len(encoded) == 3 and re.fullmatch(r"%[0-9A-Fa-f]{2}", encoded):
+                char = chr(int(encoded[1:], 16))
+                if char in _URL_SEPARATORS:
+                    decoded = char
+            if decoded is not None:
+                self.chars.append(decoded)
+                self.orig.append(encoded)
+                i += 3
+            else:
+                self.chars.append(value[i])
+                self.orig.append(value[i])
+                i += 1
+
+    def sub(self, pattern, replace) -> None:
+        value = "".join(self.chars)
+        chars: list[str] = []
+        orig: list[str] = []
+        end = 0
+        for m in pattern.finditer(value):
+            chars.extend(self.chars[end:m.start()])
+            orig.extend(self.orig[end:m.start()])
+            replacement = replace(m)
+            if replacement == m.group(0):
+                chars.extend(self.chars[m.start():m.end()])
+                orig.extend(self.orig[m.start():m.end()])
+            else:
+                chars.extend(replacement)
+                orig.extend(list(replacement))
+            end = m.end()
+        chars.extend(self.chars[end:])
+        orig.extend(self.orig[end:])
+        self.chars, self.orig = chars, orig
+
+    def result(self) -> str:
+        return "".join(self.orig)
 
 
 def _parse_ip(text: str):
@@ -112,21 +162,88 @@ class Redactor:
                 return self.mac(text)
             return self.mac(self._known_macs[text.lower().replace(".", "")])
 
-        value = pattern.sub(replace_mac, value)
-        value = _IPV4.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
-        return _IPV6.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
+        def replace_ip(m: re.Match) -> str:
+            return self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0)
+
+        steps = (
+            (pattern, replace_mac),
+            (_IPV4, replace_ip),
+            (_IPV6, replace_ip),
+            (_V6_RUN, self.extra_ipv6),
+        )
+        if "%" in value:
+            encoded = _EncodedText(value)
+            for pat, replace in steps:
+                encoded.sub(pat, replace)
+            return encoded.result()
+        for pat, replace in steps:
+            value = pat.sub(replace, value)
+        return value
+
+    def extra_ipv6(self, m: re.Match) -> str:
+        """Redact remaining local IPv6 addresses next to labels or punctuation."""
+        run = m.group(0)
+        if _parse_ip(run) is not None:
+            return run
+        base, pct, zone = run.partition("%")
+        ends = {len(base)}
+        i = len(base)
+        while i > 0 and base[i - 1] == ":":
+            i -= 1
+            ends.add(i)
+        for i in range(1, len(base) - 1):
+            if base[i] == ":" and base[i - 1] != ":" and base[i + 1] != ":":
+                ends.add(i)
+        ordered = sorted(ends, reverse=True)
+
+        # Keep a public address that is followed by punctuation intact.
+        for en in ordered:
+            if en <= 45 and (en == len(base) or not base[en:].strip(":")):
+                addr = _parse_ip(base[:en])
+                if addr is not None and addr.version == 6 and not _is_local(base[:en]):
+                    return run
+
+        starts = [0]
+        for i, ch in enumerate(base[:-1]):
+            if ch == "_" or (ch == ":" and i > 0 and base[i - 1] != ":"):
+                starts.append(i + 1)
+        for st in starts:
+            for en in ordered:
+                if en <= st or en - st > 45:
+                    continue
+                cand = base[st:en]
+                addr = _parse_ip(cand)
+                if addr is not None and addr.version == 6 and _is_local(cand):
+                    suffix = "" if en == len(base) else base[en:] + pct + zone
+                    return run[:st] + self.ip(cand) + suffix
+        return run
 
     def text(self, value: str) -> str:
         # Handle reverse names first: their digit groups otherwise look like
         # ordinary dotted addresses and get cut into meaningless pieces.
-        pieces = []
-        end = 0
-        for m in _REVERSE.finditer(value):
-            pieces.append(self.addresses(value[end:m.start()]))
-            pieces.append(self.reverse_name(m))
-            end = m.end()
-        pieces.append(self.addresses(value[end:]))
-        value = "".join(pieces)
+        # Decode URL separators only for inspection; untouched text keeps its
+        # original encoding.
+        encoded = _EncodedText(value) if "%" in value else None
+        inspected = "".join(encoded.chars) if encoded is not None else value
+        matches = list(_REVERSE.finditer(inspected))
+        if matches:
+            offsets = [0]
+            if encoded is not None:
+                for part in encoded.orig:
+                    offsets.append(offsets[-1] + len(part))
+            pieces = []
+            end = 0
+            for m in matches:
+                st = offsets[m.start()] if encoded is not None else m.start()
+                en = offsets[m.end()] if encoded is not None else m.end()
+                pieces.append(self.addresses(value[end:st]))
+                replacement = self.reverse_name(m)
+                pieces.append(value[st:en] if replacement == m.group(0) else replacement)
+                end = en
+            pieces.append(self.addresses(value[end:]))
+            value = "".join(pieces)
+        else:
+            value = self.addresses(value)
         return self.hostnames(value)
 
     def hostnames(self, value: str) -> str:
@@ -258,6 +375,8 @@ def _collect_macs(obj, red: Redactor) -> None:
         for v in obj:
             _collect_macs(v, red)
     elif isinstance(obj, str):
+        if "%" in obj:
+            obj = "".join(_EncodedText(obj).chars)
         for m in _MAC.finditer(obj):
             key = m.group(0).lower().replace("-", ":")
             red._known_macs[key.replace(":", "")] = key
