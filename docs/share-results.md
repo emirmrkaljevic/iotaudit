@@ -27,7 +27,7 @@ iotaudit summary: 3 devices, worst grade D, 1 finding
 - `--format md` gives a Markdown table for GitHub issues, Reddit or the Home Assistant forum.
 - `--format csv` gives one row per device for a spreadsheet.
 - `--compare earlier.json` fills in which devices changed since the last audit.
-- `--redact` works with every format. Devices that only had an IP as their name become "device 1", "device 2", and so on.
+- `--redact` works with every format. Devices that only had an IP as their name become "device 1", "device 2", and so on. Addresses and known local hostnames inside other names are hidden too, as are MAC addresses, personal SSDP names and HTTP page titles.
 
 ## Sharing the full report
 

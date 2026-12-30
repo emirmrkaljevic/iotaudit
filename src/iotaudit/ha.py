@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -194,14 +195,50 @@ def summary_markdown(summary: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def redact_summary(summary: dict) -> dict:
-    """Copy of the summary without IP addresses, safe to post publicly."""
+def redact_summary(summary: dict, devices: list[dict] | None = None) -> dict:
+    """Copy of the summary without IP addresses and personal device names."""
+    from .redact import _IPV4, _IPV6, _parse_ip, redact_audit
+
     out = dict(summary)
+    rows = [dict(row) for row in summary.get("device_list") or []]
+    names = []
+    for n, row in enumerate(rows, 1):
+        placeholder = f"device {n}"
+        raw = row.get("name")
+        if raw == row.get("ip"):
+            names.append(placeholder)
+            continue
+        if not isinstance(raw, str):
+            names.append(raw)
+            continue
+        name = raw
+        # These labels are supplied by the device itself and often contain a
+        # person's name or the room where the device is installed.
+        if name.endswith(" (HTTP title)"):
+            name = f"{placeholder} (HTTP title)"
+        elif name.endswith(" (SSDP)") or name.endswith(", SSDP)"):
+            name = f"{placeholder} (SSDP)"
+        else:
+            marker = name.find(" (hostname ")
+            if marker >= 0 and name.endswith(")"):
+                name = f"{name[:marker]} (hostname {placeholder})"
+            marker = name.find("gwId=")
+            if name.startswith("Tuya device (") and marker >= 0 and name.endswith(")"):
+                name = name[:marker] + "gwId=redacted)"
+        names.append(name)
+
+    redacted = redact_audit({"devices": list(devices or []), "summary_names": names})["summary_names"]
+
+    def hide_ip(m: re.Match) -> str:
+        text = m.group(0)
+        return "redacted IP" if _parse_ip(text) is not None else text
+
     out["device_list"] = []
-    for n, row in enumerate(summary.get("device_list") or [], 1):
-        row = dict(row)
-        if row.get("name") == row.get("ip"):
-            row["name"] = f"device {n}"
+    for row, name in zip(rows, redacted, strict=True):
+        if isinstance(name, str):
+            name = _IPV4.sub(hide_ip, name)
+            name = _IPV6.sub(hide_ip, name)
+        row["name"] = name
         row["ip"] = None
         out["device_list"].append(row)
     out["redacted"] = True

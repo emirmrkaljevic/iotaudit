@@ -290,7 +290,7 @@ def cmd_export(args) -> int:
             return 2
     summary = ha_summary(new.devices, diff)
     if args.redact:
-        summary = redact_summary(summary)
+        summary = redact_summary(summary, new.devices)
     if args.format in ("csv", "md"):
         text = summary_csv(summary) if args.format == "csv" else summary_markdown(summary)
         if args.out:

@@ -7,6 +7,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- export --redact now hides hostnames, MAC addresses and IP addresses inside device names, and replaces personal SSDP names, HTTP page titles and Tuya gateway identifiers.
 - export, profile export and analyze now refuse to write their output over an input audit or capture file. report and redact also recognise a hard link to the input file.
 
 ## [0.1.57] - 2026-12-30
