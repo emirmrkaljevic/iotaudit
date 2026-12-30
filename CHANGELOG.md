@@ -11,6 +11,8 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- Redacted audits now hide .local and home.arpa names of neighbouring devices found in DNS queries and destination domains, keeping only the type of a DNS service.
+
 - Redacted audits now hide both forms of a device name, for example kitchen-cam and kitchen-cam.local, under the same label.
 
 - Redacted audits now hide a local hostname whatever capital letters it is written with, and use one label for all spellings of the same name.

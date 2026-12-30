@@ -50,3 +50,27 @@ def test_explicit_names_take_priority_over_derived_forms():
     ])
     assert out[0]["summary"] == out[0]["hostname"] == "host-1"
     assert out[1]["summary"] == out[1]["hostname"] == "host-2"
+
+
+def test_local_domains_of_neighbouring_devices_are_redacted():
+    out = redact_audit([{
+        "hostname": "kitchen-cam",
+        "dns_queries": [
+            "kitchen-cam.local",
+            "nursery-camera.local",
+            "study-nas.home.arpa",
+            "_http._tcp.local",
+            "office printer._ipp._tcp.local",
+            "api.example.com",
+            "local.example.com",
+        ],
+        "lan_peers": [{"ip": "192.168.0.60", "domains": ["NURSERY-CAMERA.local"]}],
+        "summary": "Nursery-Camera and office printer responded",
+    }])[0]
+    assert out["hostname"] == "host-1"
+    assert out["dns_queries"] == [
+        "host-1", "host-2", "host-3", "_http._tcp.local",
+        "host-4._ipp._tcp.local", "api.example.com", "local.example.com",
+    ]
+    assert out["lan_peers"][0]["domains"] == ["host-2"]
+    assert out["summary"] == "host-2 and host-4 responded"

@@ -63,6 +63,7 @@ class Redactor:
         self.names: dict[str, str] = {}
         self._name_labels: dict[str, str] = {}
         self._compiled = None
+        self._discovered: set[str] = set()
         self._compiled_count = 0
 
     def ip(self, text: str) -> str:
@@ -131,7 +132,7 @@ class Redactor:
 
     def _compile_hostnames(self):
         # One pass, longest name first, so a replacement is never replaced again.
-        entries = [(n, label, False) for n, label in self._name_labels.items()]
+        entries = [(n, label, n in self._discovered) for n, label in self._name_labels.items()]
         seen = set(self._name_labels)
         # The same device can appear as kitchen-cam in one place and
         # kitchen-cam.local in another.
@@ -139,6 +140,8 @@ class Redactor:
             bare = n.rstrip(".")
             if bare.endswith(".local"):
                 alias = bare[:-len(".local")]
+            elif bare.endswith(".home.arpa"):
+                alias = bare[:-len(".home.arpa")]
             elif "." not in bare:
                 alias = bare + ".local"
             else:
@@ -184,10 +187,60 @@ def _collect_names(obj, red: Redactor) -> None:
             _collect_names(v, red)
 
 
+# Local domain lists in saved audits. These can name neighbouring devices
+# that have no hostname of their own in the audit.
+_DOMAIN_LISTS = frozenset({"dns_queries", "domains", "ech_names"})
+
+
+def _collect_local_domains(obj, red: Redactor) -> None:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in _DOMAIN_LISTS and isinstance(v, list):
+                for item in v:
+                    if isinstance(item, str):
+                        _add_local_domain(item, red)
+            _collect_local_domains(v, red)
+    elif isinstance(obj, list):
+        for v in obj:
+            _collect_local_domains(v, red)
+
+
+def _add_local_domain(value: str, red: Redactor) -> None:
+    name = value.strip().rstrip(".")
+    low = name.lower()
+    suffix = next((s for s in (".local", ".home.arpa") if low.endswith(s)), None)
+    if suffix is None:
+        return
+    bare = name[:-len(suffix)]
+    if not bare:
+        return
+    # Keep DNS service types such as _http._tcp.local, but hide the instance
+    # name in front of one, for example my printer._ipp._tcp.local.
+    if bare.startswith("_"):
+        return
+    if "._" in bare:
+        instance = bare.split("._", 1)[0]
+        if not instance:
+            return
+        name = instance
+        bare = instance
+    if _parse_ip(bare) is not None:
+        return
+    key, short = name.lower(), bare.lower()
+    if key in red._name_labels or short in red._name_labels:
+        return
+    if short + ".local" in red._name_labels or short + ".home.arpa" in red._name_labels:
+        return
+    red.name(name)
+    red._discovered.add(key)
+    red._compiled = None
+
+
 def redact_audit(data):
     """Return a redacted copy of a saved audit (list of devices or {devices, meta})."""
     red = Redactor()
     _collect_names(data, red)
+    _collect_local_domains(data, red)
     if isinstance(data, dict):
         out = red.walk(data)
         meta = out.get("meta")
