@@ -40,6 +40,14 @@ iotaudit report audit.json --redact
 
 That writes `audit.redacted.html` with private and link-local IPs replaced by labels like `lan-1`, MAC addresses by `02:00:00:00:00:01` style placeholders, and local hostnames by `host-1`. The same device keeps the same label everywhere.
 
+Since 0.1.57, redaction also covers local addresses written as reverse DNS names
+(`in-addr.arpa` and `ip6.arpa`), device names written with different capitals or
+with and without `.local`, and `.local` and `home.arpa` names of neighbouring
+devices in DNS queries and destination lists. It keeps the type of a local DNS
+service, such as `_http._tcp.local`. A MAC address found in the audit is also
+hidden when it appears without separators or in dotted form, and addresses next
+to an underscore are hidden too.
+
 Capture metadata is removed from the top-level `meta` object and from any nested `meta` object: `source`, `iface`, `interface`, `ssid`, `path` and `pcap`. The keys `iface`, `interface`, `ssid` and `pcap` are also dropped if they appear elsewhere on a device. Public cloud destinations stay, as do useful similarly named fields that are not capture metadata (for example a known-issue hint with `"source": "port-scan"`, or an HTTP `path` on a destination). Add `--pdf` if you want a PDF (`pip install "iotaudit[pdf]"`).
 
 If you only need the JSON copy, `iotaudit redact audit.json` still writes `audit.redacted.json`. Give the result a quick read before you post it. Redaction is not a guarantee of complete anonymity. Only audit networks and devices you own. All data stays local, no telemetry.

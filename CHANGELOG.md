@@ -5,6 +5,8 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.1.57] - 2026-12-30
+
 ### Added
 
 - Plaintext HTTP login bodies sent with Content-Encoding gzip or deflate are now decompressed before the password field check, so compressed form, JSON and XML logins are flagged. Only the first part, up to the existing body size limit, is decompressed.
@@ -12,15 +14,10 @@ All notable changes to iotaudit are documented here. This project follows
 ### Fixed
 
 - Redacted audits now hide local IP and MAC addresses that stand next to underscores, and hide a device's MAC address when it is written without separators or in dotted form, as in some hardware default names.
-
 - Redacted audits now hide .local and home.arpa names of neighbouring devices found in DNS queries and destination domains, keeping only the type of a DNS service.
-
 - Redacted audits now hide both forms of a device name, for example kitchen-cam and kitchen-cam.local, under the same label.
-
 - Redacted audits now hide a local hostname whatever capital letters it is written with, and use one label for all spellings of the same name.
-
 - Redacted audits now also hide local IP addresses written as reverse DNS names (in-addr.arpa and ip6.arpa), using the same label as the address itself.
-
 - A web --port outside 1 to 65535, a port that is already in use, or a --reports-dir that cannot be created now gives a short error instead of a traceback.
 - A upnp --timeout of 0 or less, or one that is not a finite number or is too large, now gives a short error instead of a traceback.
 - A capture --duration below 1 second is now rejected with a short error before the consent prompt.
