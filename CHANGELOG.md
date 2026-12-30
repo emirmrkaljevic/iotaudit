@@ -11,6 +11,8 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- Redacted audits now also hide local IP addresses written as reverse DNS names (in-addr.arpa and ip6.arpa), using the same label as the address itself.
+
 - A web --port outside 1 to 65535, a port that is already in use, or a --reports-dir that cannot be created now gives a short error instead of a traceback.
 - A upnp --timeout of 0 or less, or one that is not a finite number or is too large, now gives a short error instead of a traceback.
 - A capture --duration below 1 second is now rejected with a short error before the consent prompt.

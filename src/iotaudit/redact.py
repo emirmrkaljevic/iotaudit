@@ -19,6 +19,11 @@ _IPV6 = re.compile(
     r"(?<![0-9A-Za-z:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}"
     r"(?:%[0-9A-Za-z._-]+)?(?![0-9A-Za-z:])"
 )
+# Reverse DNS writes the address backwards, for example 50.0.168.192.in-addr.arpa.
+_REVERSE = re.compile(
+    r"(?<![0-9A-Za-z.])(?:(?:\d{1,3}\.){4}in-addr\.arpa|(?:[0-9A-Fa-f]\.){32}ip6\.arpa)(?![0-9A-Za-z])",
+    re.IGNORECASE,
+)
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 _LOCAL_NAME_KEYS = {"hostname", "mdns_name", "dhcp_name"}
 # Capture-session keys. These are not used for findings or HTTP fields in
@@ -76,10 +81,33 @@ class Redactor:
             self.names[text] = f"host-{len(self.names) + 1}"
         return self.names[text]
 
-    def text(self, value: str) -> str:
+    def reverse_name(self, m: re.Match) -> str:
+        parts = m.group(0).split(".")[:-2]
+        if len(parts) == 4:
+            address = ".".join(reversed(parts))
+        else:
+            nibbles = "".join(reversed(parts))
+            address = ":".join(nibbles[i:i + 4] for i in range(0, 32, 4))
+        if _is_local(address):
+            return self.ip(address)
+        return m.group(0)
+
+    def addresses(self, value: str) -> str:
         value = _MAC.sub(lambda m: self.mac(m.group(0)), value)
         value = _IPV4.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
-        value = _IPV6.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
+        return _IPV6.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
+
+    def text(self, value: str) -> str:
+        # Handle reverse names first: their digit groups otherwise look like
+        # ordinary dotted addresses and get cut into meaningless pieces.
+        pieces = []
+        end = 0
+        for m in _REVERSE.finditer(value):
+            pieces.append(self.addresses(value[end:m.start()]))
+            pieces.append(self.reverse_name(m))
+            end = m.end()
+        pieces.append(self.addresses(value[end:]))
+        value = "".join(pieces)
         for real, label in sorted(self.names.items(), key=lambda kv: len(kv[0]), reverse=True):
             value = value.replace(real, label)
         return value
