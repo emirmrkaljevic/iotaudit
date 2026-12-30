@@ -13,8 +13,10 @@ from __future__ import annotations
 import ipaddress
 import re
 
-_MAC = re.compile(r"\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b")
-_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# Underscores separate addresses in names such as device_192.168.0.50, unlike
+# letters and digits, so they count as boundaries here.
+_MAC = re.compile(r"(?<![^\W_])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![^\W_])")
+_IPV4 = re.compile(r"(?<![^\W_])(?:\d{1,3}\.){3}\d{1,3}(?![^\W_])")
 _IPV6 = re.compile(
     r"(?<![0-9A-Za-z:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}"
     r"(?:%[0-9A-Za-z._-]+)?(?![0-9A-Za-z:])"
@@ -64,6 +66,8 @@ class Redactor:
         self._name_labels: dict[str, str] = {}
         self._compiled = None
         self._discovered: set[str] = set()
+        self._known_macs: dict[str, str] = {}
+        self._compact_mac = None
         self._compiled_count = 0
 
     def ip(self, text: str) -> str:
@@ -100,7 +104,15 @@ class Redactor:
         return m.group(0)
 
     def addresses(self, value: str) -> str:
-        value = _MAC.sub(lambda m: self.mac(m.group(0)), value)
+        pattern = self._compact_mac or _MAC
+
+        def replace_mac(m: re.Match) -> str:
+            text = m.group(0)
+            if ":" in text or "-" in text:
+                return self.mac(text)
+            return self.mac(self._known_macs[text.lower().replace(".", "")])
+
+        value = pattern.sub(replace_mac, value)
         value = _IPV4.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
         return _IPV6.sub(lambda m: self.ip(m.group(0)) if _is_local(m.group(0)) else m.group(0), value)
 
@@ -236,11 +248,45 @@ def _add_local_domain(value: str, red: Redactor) -> None:
     red._compiled = None
 
 
+def _collect_macs(obj, red: Redactor) -> None:
+    """Remember MAC addresses so the same ones are hidden when written without colons."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            _collect_macs(k, red)
+            _collect_macs(v, red)
+    elif isinstance(obj, list):
+        for v in obj:
+            _collect_macs(v, red)
+    elif isinstance(obj, str):
+        for m in _MAC.finditer(obj):
+            key = m.group(0).lower().replace("-", ":")
+            red._known_macs[key.replace(":", "")] = key
+    if isinstance(obj, dict):
+        mac = obj.get("mac")
+        if isinstance(mac, str) and re.fullmatch(r"[0-9A-Fa-f]{12}|(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}", mac):
+            compact = mac.lower().replace(".", "")
+            red._known_macs[compact] = ":".join(compact[i:i + 2] for i in range(0, 12, 2))
+
+
+def _prepare_macs(data, red: Redactor) -> None:
+    _collect_macs(data, red)
+    if red._known_macs:
+        variants = []
+        for compact in red._known_macs:
+            variants.append(compact)
+            variants.append(r"\.".join(compact[i:i + 4] for i in range(0, 12, 4)))
+        red._compact_mac = re.compile(
+            _MAC.pattern + r"|(?<![0-9A-Fa-f])(?:" + "|".join(variants) + r")(?![0-9A-Fa-f])",
+            re.IGNORECASE,
+        )
+
+
 def redact_audit(data):
     """Return a redacted copy of a saved audit (list of devices or {devices, meta})."""
     red = Redactor()
     _collect_names(data, red)
     _collect_local_domains(data, red)
+    _prepare_macs(data, red)
     if isinstance(data, dict):
         out = red.walk(data)
         meta = out.get("meta")
