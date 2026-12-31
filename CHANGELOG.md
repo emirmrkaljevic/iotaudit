@@ -16,6 +16,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- Home Assistant and exported summaries now give each device its own comparison status when several devices share a MAC address, and never assign a disappeared device's status to a current device.
 - Redacted audits now hide local addresses in URL-encoded text and IPv6 addresses next to labels or punctuation, such as ip:fd00::1 and fd00::1:.
 - export --redact now hides hostnames, MAC addresses and IP addresses inside device names, and replaces personal SSDP names, HTTP page titles and Tuya gateway identifiers.
 - export, profile export and analyze now refuse to write their output over an input audit or capture file. report and redact also recognise a hard link to the input file.

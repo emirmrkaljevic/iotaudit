@@ -97,15 +97,38 @@ def _key(device: dict) -> tuple:
     return (normalize_mac(device.get("mac")) or None, device.get("ip"))
 
 
+def _addr(value) -> str:
+    return "" if value is None else str(value).strip()
+
+
 def _diff_index(diff: dict | None) -> dict:
+    """Index comparison records of devices that are present in the current audit."""
     index: dict = {}
     for record in (diff or {}).get("devices") or []:
+        if record.get("status") == "gone":
+            continue
         mac = normalize_mac(record.get("mac")) or None
+        ip = _addr(record.get("ip"))
         if mac:
-            index[("mac", mac)] = record
-        if record.get("ip"):
-            index.setdefault(("ip", record["ip"]), record)
+            index.setdefault(("mac", mac), []).append(record)
+        if ip:
+            index.setdefault(("ip", ip), []).append(record)
     return index
+
+def _diff_record(index: dict, mac: str | None, raw_ip) -> dict | None:
+    ip = _addr(raw_ip)
+    if mac:
+        same_mac = index.get(("mac", mac), [])
+        for record in same_mac:
+            if ip and _addr(record.get("ip")) == ip:
+                return record
+        if len(same_mac) == 1:
+            return same_mac[0]
+    for record in index.get(("ip", ip), []) if ip else []:
+        other = normalize_mac(record.get("mac")) or None
+        if not mac or not other or mac == other:
+            return record
+    return None
 
 
 def ha_summary(devices: list[dict], diff: dict | None = None, now: datetime | None = None) -> dict:
@@ -114,8 +137,7 @@ def ha_summary(devices: list[dict], diff: dict | None = None, now: datetime | No
     rows = []
     for device in devices:
         mac, ip = _key(device)
-        record = index.get(("mac", mac)) if mac else None
-        record = record or index.get(("ip", ip))
+        record = _diff_record(index, mac, ip)
         if diff is None:
             changed, status = None, "first_run"
         elif record is None:
