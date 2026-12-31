@@ -21,6 +21,10 @@ The chart shows only data the device sent to internet destinations. Time starts 
 
 When a report covers more than one device, it starts with an overview ordered from the worst grade to the best. Each device name links to its own section below. The detail sections keep their original order.
 
+## Findings and data sizes
+
+Findings in the HTML report are listed from the most to the least serious; findings of equal severity keep the order in which they were detected. The saved JSON keeps its original order. Data amounts use decimal units (1 KB is 1000 bytes); exact byte counts remain in the JSON. The local devices table shows names that the audit already knows for those addresses.
+
 ## TLS versions
 
 For each TLS destination the report shows the highest version the device offered in its ClientHello, for example "TLS (highest offered: 1.3)". The JSON has the same list as `tls_versions`. When a connection offers at most SSL 3.0, TLS 1.0 or TLS 1.1, the device gets an "Outdated TLS version offered" finding of medium severity. Those versions were retired in 2021 (RFC 8996), so this usually means old firmware or an old TLS library. Only a complete ClientHello counts, including one split over two TCP segments.

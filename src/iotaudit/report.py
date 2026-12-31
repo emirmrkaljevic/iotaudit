@@ -148,6 +148,7 @@ def render_html(devices: list[dict], meta: dict | None = None) -> str:
     env.filters["data_size"] = format_bytes
     env.filters["elapsed"] = format_elapsed
     env.globals["device_overview"] = device_overview
+    env.filters["by_severity"] = sorted_findings
     tpl = env.get_template("report.html.j2")
     return tpl.render(devices=devices, meta=meta or {}, version=__version__,
                       generated=dt.datetime.now().strftime("%Y-%m-%d %H:%M"))

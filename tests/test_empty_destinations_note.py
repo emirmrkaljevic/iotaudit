@@ -24,7 +24,7 @@ def test_lan_only_device_gets_note_instead_of_empty_table(tmp_path):
     html = _report(tmp_path, [lan] * 5)
     assert "No internet destinations observed for this device in this capture." in html
     assert "only talked to addresses on the local network" in html
-    section = html.split("<h3>Internet destinations</h3>", 1)[1].split("<h3>LAN peers", 1)[0]
+    section = html.split("<h3>Internet destinations</h3>", 1)[1].split("<h3>Local devices", 1)[0]
     assert "<table" not in section
 
 

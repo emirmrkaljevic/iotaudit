@@ -11,6 +11,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Changed
 
+- HTML reports list the most serious findings first, show data amounts in readable units (KB, MB, GB), and show known names of local devices.
 - The traffic chart now keeps silent intervals, shows elapsed time and readable sizes, and says that it only counts data sent to internet destinations. A long list of burst labels is replaced by one summary sentence.
 
 ### Fixed
