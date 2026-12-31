@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Changed
+
+- The traffic chart now keeps silent intervals, shows elapsed time and readable sizes, and says that it only counts data sent to internet destinations. A long list of burst labels is replaced by one summary sentence.
+
 ### Fixed
 
 - Redacted audits now hide local addresses in URL-encoded text and IPv6 addresses next to labels or punctuation, such as ip:fd00::1 and fd00::1:.
