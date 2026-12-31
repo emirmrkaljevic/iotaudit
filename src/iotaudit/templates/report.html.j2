@@ -17,6 +17,7 @@ table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1p
 padding:.35rem;text-align:left;vertical-align:top}
 .critical{color:#b91c1c;font-weight:700}.high{color:#b91c1c;font-weight:600}.medium{color:#c2410c}.low{color:#666}
 .tag{display:inline-block;padding:0 .4rem;border-radius:4px;font-size:.8rem;background:#eee}
+.overview h2{margin-top:0;font-size:1.25rem}.overview a{color:#1d4ed8}
 .fact{display:inline-block;padding:0 .4rem;border-radius:4px;font-size:.8rem;background:#e7f3ea;color:#1a7f37}
 .indicator{display:inline-block;padding:0 .4rem;border-radius:4px;font-size:.8rem;background:#fff4e5;color:#9a6700}
 .chart{display:flex;align-items:flex-end;gap:2px;height:80px;margin:0.6rem 0}
@@ -31,6 +32,7 @@ padding:.35rem;text-align:left;vertical-align:top}
   body { max-width: none; margin: 0; padding: 0; }
   .card { border: none; padding: 0; margin: 0; border-radius: 0; }
   .device-next { page-break-before: always; break-before: page; }
+  .overview + .device { page-break-before: always; break-before: page; }
   .device-head { page-break-inside: avoid; break-inside: avoid; }
   .grade { float: none; display: inline-block; vertical-align: top;
     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -47,8 +49,19 @@ padding:.35rem;text-align:left;vertical-align:top}
 <p class="muted">Findings are indicators based on observed traffic, not proof of wrongdoing by any vendor.
 All data was processed locally. IP Geolocation by DB-IP (https://db-ip.com).</p>
 {% for w in meta.warnings or [] %}<div class="card"><p><b>Check the capture.</b> {{ w }}</p></div>
-{% endfor %}{% for d in devices %}
-<div class="card device{% if not loop.first %} device-next{% endif %}">
+{% endfor %}{% if devices|length > 1 %}
+<div class="card overview">
+  <h2>{{ devices|length }} devices, worst grade first</h2>
+  <table repeat="1"><thead><tr><th>Grade</th><th>Device</th><th>High severity findings</th></tr></thead><tbody>
+  {% for row in device_overview(devices) %}<tr>
+    <td><b class="overview-grade {{ 'high' if row.grade in ['D', 'E', 'F'] else '' }}">{{ row.grade or "not graded" }}</b>{% if row.score is number %} <span class="muted">({{ row.score }}/100)</span>{% endif %}</td>
+    <td><a href="#{{ row.anchor }}">{{ row.name or row.ip }}</a>{% if row.name %} <span class="muted">{{ row.ip }}</span>{% endif %}</td>
+    <td>{% if row.serious %}{{ row.serious }}: {{ row.first }}{% if row.serious > 1 %} and {{ row.serious - 1 }} more{% endif %}{% else %}<span class="muted">none observed</span>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endif %}{% for d in devices %}
+<div class="card device{% if not loop.first %} device-next{% endif %}" id="device-{{ loop.index }}">
   <div class="device-head">
     <div class="grade g{{ d.grade }}">{{ d.grade }}</div>
     <h2>{{ d.ip }}</h2>

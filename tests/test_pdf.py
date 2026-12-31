@@ -86,7 +86,7 @@ def test_print_css_keeps_grade_verdict_together_and_rows_intact():
     assert 'repeat="1"' in html
     marker = 'class="card device device-next"'
     assert html.count(marker) == 1
-    assert html.index("192.168.1.50") < html.index(marker) < html.index("192.168.1.51")
+    assert html.index("<h2>192.168.1.50</h2>") < html.index(marker) < html.index("<h2>192.168.1.51</h2>")
     head = html.split('class="device-head"', 1)[1]
     assert head.index("grade") < head.index("Verdict") < head.index("Summary")
     assert ".chart { display: none; }" in html

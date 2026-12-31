@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- HTML reports with several devices start with an overview that lists the worst grades first, counts high severity findings, and links to each device.
+
 ### Changed
 
 - The traffic chart now keeps silent intervals, shows elapsed time and readable sizes, and says that it only counts data sent to internet destinations. A long list of burst labels is replaced by one summary sentence.

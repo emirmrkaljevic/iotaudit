@@ -17,6 +17,10 @@ Open [sample-report.html](examples/sample-report.html) in a browser for the full
 
 The chart shows only data the device sent to internet destinations. Time starts at the first upload seen from that device and counts forward, so a chart in a redacted report adds no clock time. Intervals with no outgoing internet data stay blank, keeping the distance between uploads. Captures longer than 20 minutes combine several 10 second intervals into one bar, with at most 120 bars. The totals under the chart also appear in print and PDF, where the chart itself is hidden.
 
+## Reports with several devices
+
+When a report covers more than one device, it starts with an overview ordered from the worst grade to the best. Each device name links to its own section below. The detail sections keep their original order.
+
 ## TLS versions
 
 For each TLS destination the report shows the highest version the device offered in its ClientHello, for example "TLS (highest offered: 1.3)". The JSON has the same list as `tls_versions`. When a connection offers at most SSL 3.0, TLS 1.0 or TLS 1.1, the device gets an "Outdated TLS version offered" finding of medium severity. Those versions were retired in 2021 (RFC 8996), so this usually means old firmware or an old TLS library. Only a complete ClientHello counts, including one split over two TCP segments.

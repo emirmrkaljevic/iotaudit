@@ -103,12 +103,51 @@ def traffic_timeline(series: dict | None) -> dict | None:
     }
 
 
+SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+
+def sorted_findings(findings) -> list[dict]:
+    """Most serious findings first; findings of the same severity keep their order."""
+    items = [f for f in (findings or []) if isinstance(f, dict)]
+    return sorted(items, key=lambda f: SEVERITY_RANK.get(str(f.get("severity") or "").lower(), 5))
+
+
+def device_overview(devices: list[dict]) -> list[dict]:
+    """One row per device, worst grade first, with a link to the device section."""
+    rows = []
+    for index, d in enumerate(devices, 1):
+        grade = d.get("grade")
+        letter = grade if isinstance(grade, str) and len(grade) == 1 and grade in "ABCDEF" else None
+        findings = sorted_findings(d.get("findings"))
+        serious = [f for f in findings if f.get("severity") in ("critical", "high")]
+        name = d.get("hostname") or d.get("profile") or d.get("looks_like") or d.get("vendor") or ""
+        rows.append({
+            "anchor": f"device-{index}",
+            "ip": d.get("ip"),
+            "name": name if name != d.get("ip") else "",
+            "grade": letter,
+            "score": d.get("score"),
+            "serious": len(serious),
+            "first": serious[0].get("title") if serious else None,
+            "index": index,
+        })
+
+    def order(row):
+        g = row["grade"]
+        score = row["score"]
+        numeric = score if isinstance(score, (int, float)) and not isinstance(score, bool) else 101
+        return (g is None, -"ABCDEF".index(g) if g else 0, numeric, row["index"])
+
+    return sorted(rows, key=order)
+
+
 def render_html(devices: list[dict], meta: dict | None = None) -> str:
     env = Environment(loader=PackageLoader("iotaudit", "templates"),
                       autoescape=True)  # names come from the network: always escape
     env.globals["traffic_timeline"] = traffic_timeline
     env.filters["data_size"] = format_bytes
     env.filters["elapsed"] = format_elapsed
+    env.globals["device_overview"] = device_overview
     tpl = env.get_template("report.html.j2")
     return tpl.render(devices=devices, meta=meta or {}, version=__version__,
                       generated=dt.datetime.now().strftime("%Y-%m-%d %H:%M"))
