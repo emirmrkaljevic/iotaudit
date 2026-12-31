@@ -135,7 +135,7 @@ iotaudit analyze capture.pcap --device 192.168.1.50 \
     --compare "$HOME/iotaudit/yesterday.json"
 ```
 
-Devices match by MAC. If either side has no MAC, they match by IP. A different MAC at the same IP is one device gone and one device new. For each device the report lists new and gone destination domains and IPs, new countries, new open ports, grade changes, verdict changes, newly seen unencrypted traffic, and new UPnP forwards when the JSON has them.
+Devices match by MAC. If either side has no MAC, they match by IP. A different MAC at the same IP is one device gone and one device new. When several devices share a MAC address, each one matches the device with the same IP address, or else the device with the same unique hostname. For each device the report lists new and gone destination domains and IPs, new countries, new open ports, grade changes, verdict changes, newly seen unencrypted traffic, and new UPnP forwards when the JSON has them.
 
 Exit code **1** when something security-relevant appeared: a device, a destination domain or IP, a country, an open port, a worse grade, unencrypted traffic, or a UPnP forward. Exit code **0** otherwise, including when the only changes are departures or a better grade. A verdict change is printed either way and does not by itself exit 1. Missing or unreadable input exits 2. With `--compare`, `capture` and `analyze` use that same code after they write the report.
 

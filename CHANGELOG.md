@@ -9,6 +9,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 - iotaudit report AUDIT.json --out REPORT.html writes a normal HTML report, without redacting it, from a saved JSON audit.
 
+### Fixed
+
+- Comparing two audits now matches each device separately when several devices share a MAC address, using the IP address first and then a unique hostname.
+
 ## [0.1.58] - 2026-12-31
 
 ### Added

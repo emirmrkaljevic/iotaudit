@@ -3,6 +3,7 @@
 Devices match by MAC when both sides have one and they agree. Otherwise a
 device matches by IP, unless both sides have MACs and those MACs differ.
 A MAC change at the same IP is one device gone and another one new.
+When several devices share a MAC, they match by address first and then by a unique hostname.
 
 Compared per device: destination domains (from destinations and DNS queries)
 and destination IPs, countries, open ports, grade, verdict, unencrypted
@@ -372,22 +373,55 @@ def _pair_devices(old: list[dict], new: list[dict]):
     pairs: list[tuple[dict, dict, str]] = []
     used_old: set[int] = set()
     used_new: set[int] = set()
+    mac_pairs: dict[int, int] = {}
 
-    new_by_mac: dict[str, int] = {}
-    for index, device in enumerate(new):
-        mac = _mac(device)
-        if mac and mac not in new_by_mac:
-            new_by_mac[mac] = index
-    for index, device in enumerate(old):
-        mac = _mac(device)
-        if not mac:
-            continue
-        other = new_by_mac.get(mac)
-        if other is None or other in used_new:
-            continue
-        pairs.append((device, new[other], "mac"))
+    def add_mac(index: int, other: int) -> None:
+        mac_pairs[index] = other
         used_old.add(index)
         used_new.add(other)
+
+    old_by_mac: dict[str, list[int]] = {}
+    new_by_mac: dict[str, list[int]] = {}
+    for devices, groups in ((old, old_by_mac), (new, new_by_mac)):
+        for index, device in enumerate(devices):
+            mac = _mac(device)
+            if mac:
+                groups.setdefault(mac, []).append(index)
+
+    for mac, old_group in old_by_mac.items():
+        new_group = new_by_mac.get(mac, [])
+        if not new_group:
+            continue
+        if len(old_group) == 1 and len(new_group) == 1:
+            add_mac(old_group[0], new_group[0])
+            continue
+        # Several devices behind one MAC: the address tells them apart first.
+        for index in old_group:
+            ip = _ip(old[index])
+            if not ip:
+                continue
+            for other in new_group:
+                if other not in used_new and _ip(new[other]) == ip:
+                    add_mac(index, other)
+                    break
+
+        def hostname(device: dict) -> str:
+            name = device.get("hostname")
+            return name.strip().lower().rstrip(".") if isinstance(name, str) else ""
+
+        rest_old = [i for i in old_group if i not in used_old]
+        rest_new = [j for j in new_group if j not in used_new]
+        for index in rest_old:
+            name = hostname(old[index])
+            if not name:
+                continue
+            same_old = [i for i in rest_old if hostname(old[i]) == name]
+            same_new = [j for j in rest_new if hostname(new[j]) == name]
+            if len(same_old) == 1 and len(same_new) == 1:
+                add_mac(index, same_new[0])
+
+    for index in sorted(mac_pairs):
+        pairs.append((old[index], new[mac_pairs[index]], "mac"))
 
     new_by_ip: dict[str, int] = {}
     for index, device in enumerate(new):

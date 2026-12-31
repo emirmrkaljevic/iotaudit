@@ -34,9 +34,9 @@ def test_disappeared_device_status_is_not_given_to_current_devices():
     old = [_dev("192.0.2.1"), _dev("192.0.2.2")]
     new = [_dev("192.0.2.2"), _dev("192.0.2.3")]
     summary = _summary(old, new)
-    assert _status(summary) == [("192.0.2.2", "changed", True), ("192.0.2.3", "new", True)]
+    assert _status(summary) == [("192.0.2.2", "unchanged", False), ("192.0.2.3", "new", True)]
     assert summary["gone"] == 1
-    assert summary["changed"] == 3
+    assert summary["changed"] == 2
 
 
 def test_device_matched_by_mac_when_address_differs():
