@@ -5,6 +5,8 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.1.58] - 2026-12-31
+
 ### Added
 
 - A custom profile passed with --profiles replaces the bundled profile that has the same id, and profile domains ignore surrounding spaces and a final dot.
