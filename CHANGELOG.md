@@ -7,6 +7,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Added
 
+- A custom profile passed with --profiles replaces the bundled profile that has the same id, and profile domains ignore surrounding spaces and a final dot.
 - HTML reports with several devices start with an overview that lists the worst grades first, counts high severity findings, and links to each device.
 
 ### Changed

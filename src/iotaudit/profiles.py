@@ -83,18 +83,38 @@ def load_profiles(extra_dir: str | None = None) -> list[dict]:
         folder = Path(extra_dir).expanduser()
         if not folder.is_dir():
             raise ProfileError(f"--profiles {extra_dir}: not a directory")
+        custom: dict[str, str] = {}
         for p in sorted(folder.glob("*.y*ml")):
-            profiles.append(_load_extra_profile(p))
+            prof = _load_extra_profile(p)
+            pid = prof.get("id")
+            if isinstance(pid, str) and pid:
+                if pid in custom:
+                    raise ProfileError(
+                        f"profiles {custom[pid]} and {p.name} use the same id {pid}; "
+                        "give each custom profile its own id"
+                    )
+                custom[pid] = p.name
+                if any(existing.get("id") == pid for existing in profiles):
+                    profiles = [prof if existing.get("id") == pid else existing for existing in profiles]
+                    continue
+            profiles.append(prof)
     return profiles
 
 
 _KINDS = ("mac_vendors", "domains", "hostnames")
 
 
+def _domain(value) -> str:
+    return str(value).strip().lower().rstrip(".")
+
+
 def _spec(prof: dict) -> set[tuple[str, str]]:
     """Every match entry of a profile as (kind, lowercased value)."""
     m = prof.get("match", {}) or {}
-    return {(kind, str(v).lower()) for kind in _KINDS for v in m.get(kind) or [] if v}
+    return {
+        (kind, _domain(v) if kind == "domains" else str(v).lower())
+        for kind in _KINDS for v in m.get(kind) or [] if v
+    }
 
 
 def _evidence(prof: dict, vendor: str | None, names: set, hostname: str | None) -> tuple[int, set]:
@@ -137,5 +157,5 @@ def match_profile(device, profiles: list[dict]) -> dict | None:
 def is_expected(domains, profile: dict | None) -> bool | None:
     if not profile or not domains:
         return None
-    table = set(profile.get("expected_domains", []))
+    table = {_domain(v) for v in profile.get("expected_domains") or []}
     return any(suffix_match(d, table) for d in domains)
