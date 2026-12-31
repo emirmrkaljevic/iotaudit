@@ -11,6 +11,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - Comparing two audits now matches each device separately when several devices share a MAC address, using the IP address first and then a unique hostname.
 
 ## [0.1.58] - 2026-12-31
@@ -26,6 +27,7 @@ All notable changes to iotaudit are documented here. This project follows
 - The traffic chart now keeps silent intervals, shows elapsed time and readable sizes, and says that it only counts data sent to internet destinations. A long list of burst labels is replaced by one summary sentence.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - Home Assistant and exported summaries now give each device its own comparison status when several devices share a MAC address, and never assign a disappeared device's status to a current device.
 - Redacted audits now hide local addresses in URL-encoded text and IPv6 addresses next to labels or punctuation, such as ip:fd00::1 and fd00::1:.
@@ -39,6 +41,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Plaintext HTTP login bodies sent with Content-Encoding gzip or deflate are now decompressed before the password field check, so compressed form, JSON and XML logins are flagged. Only the first part, up to the existing body size limit, is decompressed.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - Redacted audits now hide local IP and MAC addresses that stand next to underscores, and hide a device's MAC address when it is written without separators or in dotted form, as in some hardware default names.
 - Redacted audits now hide .local and home.arpa names of neighbouring devices found in DNS queries and destination domains, keeping only the type of a DNS service.
@@ -59,6 +62,7 @@ All notable changes to iotaudit are documented here. This project follows
 - IRC SASL PLAIN logins on TCP port 6667 are now flagged as plaintext logins, including exchanges whose AUTHENTICATE response is split across TCP segments or sent in several 400-byte chunks.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - Findings now name ports in plain words, for example "(port 80)" or "(ports 80 and 443)", instead of a Python list such as "(ports [80])".
 - Findings, summaries, the HTML report and cut-off capture warnings now use singular words for a count of one, for example "1 destination" instead of "1 destination(s)".
@@ -77,6 +81,7 @@ All notable changes to iotaudit are documented here. This project follows
 - POP3 AUTH PLAIN and AUTH LOGIN commands on TCP port 110 are now flagged as plaintext logins, including commands split across TCP segments or sent after CAPA.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - Plaintext credential findings no longer repeat a word, so the report says "HTTP query credentials" instead of "HTTP query credentials credentials" and "FTP password" instead of "FTP password credentials".
 - Plaintext credential findings list only the ports on which the credentials were seen, not every port used with the same address.
@@ -87,6 +92,7 @@ All notable changes to iotaudit are documented here. This project follows
 ## [0.1.54] - 2026-12-26
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - FTP PASS commands on TCP ports 21 and 2121, POP3 PASS commands on TCP port 110, IMAP LOGIN and AUTHENTICATE PLAIN commands on TCP port 143, and SMTP AUTH PLAIN and AUTH LOGIN commands on TCP ports 25, 587 and 2525 are now reassembled across split TCP segments before checking for plaintext credentials, including logins sent to a server on the device.
 - IRC logins on TCP port 6667 split after earlier registration lines such as CAP, NICK or USER are now detected, and IRCv3 message tags and source prefixes before the command are skipped.
@@ -103,6 +109,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Plaintext NNTP AUTHINFO PASS and AUTHINFO SASL PLAIN logins on TCP port 119 (including split TCP segments) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing credentials.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - SOCKS5 RFC 1929 username/password logins split across TCP segments, Redis AUTH commands after pipelined commands or inside HELLO AUTH, and HTTP/RTSP plaintext token and hyphenated credential field names are now detected.
 - Port 6667 IRC registrations combining PASS and USER commands are no longer mislabeled as FTP password logins.
@@ -116,6 +123,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Plaintext STOMP CONNECT and STOMP frames carrying a non-empty passcode header on TCP port 61613 (including split TCP segments) are now flagged as high-severity credential findings over IPv4 and IPv6 without storing credentials.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - SIP over TCP, AMQP 0-9-1 Start-Ok frames (including frames after the 8-byte AMQP protocol header), LDAP simple binds, Redis AUTH commands and HTTP Set-Cookie response headers are now reassembled across split TCP segments before checking for plaintext credentials.
 
@@ -137,6 +145,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Plaintext credentials that other hosts send to the device itself are now flagged as well.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - Chunked HTTP request bodies are now decoded before checking form fields for plaintext passwords.
 - Plaintext POP3 logins on port 110 are no longer misreported as FTP passwords.
@@ -161,6 +170,7 @@ All notable changes to iotaudit are documented here. This project follows
 - `iotaudit diff` now tracks newly added and resolved plaintext credential exposures as security-relevant changes.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - `iotaudit redact` now redacts CGNAT addresses (100.64.0.0/10), strips IPv6 zone IDs (such as `%wlan0`), normalizes IPv6 address spellings to one placeholder, and replaces longer local hostnames before shorter prefixes.
 
@@ -175,6 +185,7 @@ All notable changes to iotaudit are documented here. This project follows
 - DNS HTTPS (type 65) and SVCB (type 64) answers now contribute their ipv4hint and ipv6hint addresses to destination domain mapping, following CNAME aliases.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - Offline ASN lookups now keep IPv4 and IPv6 tables separate (preventing low-32-bit IPv6 addresses from matching IPv4 cloud ranges) and cache the bisect index at load time.
 
@@ -187,6 +198,7 @@ All notable changes to iotaudit are documented here. This project follows
 - DNS sent to the resolver over IPv6 (UDP and TCP port 53) is now read, so names are no longer missing when a capture has no IPv4 DNS.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - A known DoH name was enough to report DNS-over-HTTPS even when the device only used port 853 or 53. Android Private DNS (dns.google over DNS-over-TLS) was reported as both DoT and DoH, with two penalties. DoH now needs HTTPS on port 443.
 - A DNS question cut short by the capture snap length, or junk sent to port 53, raised an error that stopped the whole audit. It is now skipped.
@@ -202,6 +214,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Device profile for Withings scales and sleep analyzers (hosts under withings.net over HTTPS, HTTP and NTP), from Withings support advice and published captures. It attaches on a withings.net host or a Withings MAC vendor, not on a visit to the withings.com website.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - A TLS ClientHello split over two TCP segments lost its server name when the SNI sat in the second segment, which is common with post-quantum key shares. Segments of the same connection are now joined first, and the same is done for a QUIC ClientHello spread over several Initial packets. A name cut off at a segment edge is no longer stored in shortened form.
 - A destination reached over several connections with different server names on the same port only kept the last name. All names seen are now listed.
@@ -220,6 +233,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Device profiles for PETKIT smart feeders and fountains (api.eu-pet.com over plain HTTP on port 80, api-eu.petkt.com, and the Alibaba Cloud IoT MQTT host on port 443) and PETLIBRO smart feeders and fountains (mqtt.us.petlibro.com over plain MQTT on port 1883, and api.us.petlibro.com), taken from published community reverse engineering. They attach only on a vendor cloud host, and the PETKIT profile does not treat the shared aliyuncs.com domain as expected as a whole.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - The default-login check no longer reports a web page that opens without any login as an accepted default login. It first asks for the page without credentials, and a page that answers anything other than 401 or 403 is reported as having no login to test. Devices that use Digest authentication are skipped with a reason, and a login that passes to a missing page now counts as accepted. FTP server errors such as "421 too many connections" and malformed HTTP replies are reported as "could not run" instead of ending the run with an exception.
 - LAN-only fetches (the UPnP router audit, the SSDP device description and the web page title probe) no longer follow a redirect to an address outside the home network, no longer go through an HTTP proxy set in the environment, and the SSDP description is only fetched from a private http address.
@@ -232,6 +246,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Device profiles for Nanoleaf light panels, shapes and bulbs (the daemon, collector, health, apollo, iaso and firmware hosts under nanoleaf.me, with the local OpenAPI port 16021) and Rachio sprinkler controllers (rach.io, with secure MQTT on 8883 plus HTTPS, HTTP and NTP). A visit to the www.nanoleaf.me shop or the rachio.com website attaches neither. The device-type guess treats Nanoleaf hosts and the _nanoleafapi._tcp and _nanoleafms._tcp mDNS services as plug/bulb evidence.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - Host headers in plaintext HTTP are read more carefully. An IPv6 literal such as `[2001:db8::1]:8080` became the bogus domain "[2001", and an IP-only Host was listed as a domain; neither is listed now. A trailing dot and the port are dropped, so `api.example.com.` and `api.example.com:8080` show as `api.example.com`. Requests from firmware that ends header lines with a bare LF now yield their Host too, and a "Host:" line in the request body is no longer read as a header. TLS SNI names get the same cleanup.
 - Any IPv4 address ending in .255 was treated as a subnet broadcast, so traffic to a cloud server on such an address (cloud providers hand them out from larger blocks) was filed under LAN broadcasts and left out of the internet destinations and the grade. The .255 rule now applies only inside the home LAN ranges 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16; 255.255.255.255, 0.0.0.0 and multicast are still broadcasts everywhere.
@@ -243,6 +258,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Device profiles for Netatmo weather stations, thermostats and cameras (netatmo.net, with the documented UDP 500 and 4500 and the relay port 25050), ecobee thermostats (ecobee.com, with the documented TLS port 8089 and port 8190 used by newer firmware) and tado thermostats and internet bridges (tado.com over HTTPS). A visit to the netatmo.com website alone does not attach the Netatmo profile, and plain NTP or cloud provider traffic attaches none of them.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - A port scan that nmap could not finish was read as a device with no open ports. A UDP scan without root, an nmap error exit, a timeout or cut-off XML output now counts as a failed scan: `iotaudit scan` prints the reason (with a hint to use sudo when nmap asks for root), and `capture`, `analyze` and `auto` note the skipped scan in the report instead of showing an empty port list. A failed second pass over the IoT ports still keeps the main scan result.
 - LAN discovery and ARP mode crashed on systems without the `ip`, `arp`, `ping` or `sysctl` tools (minimal installs and containers), even after the ARP sweep had found devices. A missing tool is now skipped: on Linux the neighbour cache, default gateway and interface are read from /proc/net/arp and /proc/net/route, and IP forwarding falls back to /proc/sys/net/ipv4/ip_forward.
@@ -255,6 +271,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Device profiles for Home Assistant hubs (home-assistant.io, also expecting nabucasa.com, github.com, ghcr.io and githubusercontent.com) and Aqara hubs and cameras (aqara.com, aqara.cn and lumiunited.com). GitHub or Nabu Casa traffic alone does not attach the Home Assistant profile, and mi.com traffic alone keeps the Xiaomi profile. The device-type guess also treats home-assistant.io as a hub signal.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - The device-type guess on a saved audit never received the hostname learned from the capture, so a name such as roborock-vacuum.local did not count. It now does.
 - Hostnames announced only over IPv6 mDNS (ff02::fb) were skipped, because the IPv6 path returned before any DNS parsing. They are now tied to the sender MAC and shown on the device's IPv4 entry.
@@ -274,6 +291,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Port risk notes for MQTT without TLS (1883), Telnet on 2323, TR-069 remote management (7547), RTSP on 8554 and the DVR/NVR control ports 34567 and 37777, with short names in the verdict.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - NTP time sync on UDP 123 was judged by payload entropy, so a device that only asked an NTP server for the time got a high severity "Unencrypted traffic to the internet" finding, a plaintext clause in its verdict and a telemetry pattern guess. Traffic on port 123 whose packets are all NTP headers is now shown as NTP time sync, unencrypted by design, with no plaintext finding and no pattern guess. Like plain DNS it never relabels a destination that also has TLS or other traffic, and `iotaudit diff` no longer lists it as newly unencrypted. Other bytes on port 123 are still judged as plaintext or custom encryption.
 - The default port scan used nmap's top 200 TCP ports, which leave out ONVIF 8899, Tuya local 6668 and ADB 5555, so their risk notes never showed up on a normal run. A short second nmap pass now checks every port in the risk table and merges what it finds. If that pass fails, the main scan result is kept.
@@ -287,6 +305,7 @@ All notable changes to iotaudit are documented here. This project follows
 - `iotaudit analyze` now reads a device hostname from the capture when one is advertised. An mDNS A or AAAA record such as feeder.local, or a DHCP hostname (option 12) on a request or ACK, is shown on the device in the report. A name supplied by `iotaudit auto` or a known-device list is kept. Service names such as _http._tcp.local are ignored.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - A gzip compressed capture (`.pcap.gz` or `.pcapng.gz`) that was cut off produced a normal looking report with no warning, because the cut-off check only walked uncompressed files. `iotaudit analyze` now decompresses the file and checks the record headers the same way, and also reports a gzip member that ends early (for example a copy that lost its trailer).
 
@@ -297,6 +316,7 @@ All notable changes to iotaudit are documented here. This project follows
 - Device profiles for Blink cameras and Sync Modules, Google Nest cameras, doorbells and thermostats, Arlo cameras and base stations, and Govee lights. Each attaches only on the vendor's cloud domain (immedia-semi.com, blinkforhome.com or blink.com; nest.com or dropcam.com; arlo.com or arlo.netgear.com; govee.com), so plain Amazon, Google or AWS IoT traffic does not pick one up, and destinations outside the vendor's usual cloud are flagged as unexpected. The device type guess also knows these domains.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - The device type guess matched destination hints as plain substrings. Traffic to monitoring.com counted as Ring and made a device look like a camera, honest.com counted as Nest, and canonical.com (Ubuntu updates) made a computer look like a printer. A hint that names a domain now only matches that domain and its subdomains.
 - Short hostname hints matched inside other words, so a hostname such as jonas-laptop was guessed as a NAS. The hints nas, echo, ipad, imac and roku now have to start a word of the hostname (nas01 and ds-nas still match).
@@ -310,6 +330,7 @@ All notable changes to iotaudit are documented here. This project follows
 - The organisation column now names the operator of well-known public DNS resolvers (Quad9, Cisco OpenDNS, AdGuard DNS, Google Public DNS, Cloudflare) when nothing else identified it. The bundled ASN table has no entry for several anycast resolver ranges, so for example 9.9.9.9 was shown with an empty organisation.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - The HTML report showed an empty "Internet destinations" table (headers only) for a device that only talked to the local network. It now says that no internet destinations were observed in this capture, and that this does not prove the device never contacts the internet.
 - A public DNS resolver that a device reached both with plain DNS (port 53) and over DoH or DoT (443 or 853) was labelled plaintext as a whole, because plain DNS is unencrypted and the worst encryption result won. The report then showed a high "Unencrypted traffic to the internet" finding and could lower the grade. Plain DNS on port 53 is now applied after the other traffic to the same destination, so it only labels a destination that has no other traffic. A destination with plaintext on another port (for example HTTP on port 80) is still reported as unencrypted, and the separate "Hardcoded public DNS" finding is unchanged.
@@ -318,6 +339,7 @@ All notable changes to iotaudit are documented here. This project follows
 ## [0.1.34] - 2026-12-04
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - Profile matching depended on file order when two profiles scored the same. A plain Tuya device with only Tuya cloud traffic could be labelled as an IMIPAW pet feeder, depending on how the file system listed the profile files. Profiles now load in a fixed order, and on a tie a brand profile wins only with evidence of its own (for example smart321.com for the IMIPAW feeder). Otherwise the generic profile (tuya-generic, generic-ip-camera) wins, then the lowest profile id.
 
@@ -328,12 +350,14 @@ All notable changes to iotaudit are documented here. This project follows
 - Device profiles for Meross plugs and switches, Roborock robot vacuums, Ecovacs Deebot robot vacuums, and Reolink cameras and NVRs. Each attaches only on the vendor's cloud domain (meross.com, roborock.com, ecouser.net or ecovacs.com, reolink.com), so plain Amazon or NTP traffic does not pick one up, and an older Roborock on the Xiaomi cloud keeps the Xiaomi profile.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 
 - A Deebot that only talks to ecouser.net hosts is now guessed as a robot vacuum. The device type guess only knew the ecovacs name.
 
 ## [0.1.32] - 2026-12-03
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - `iotaudit analyze` and `iotaudit capture` wrote an empty report that only said "No devices observed" when the capture had no packets, no IP traffic, or no traffic from the `--device` address (for example after the router gave the device a new address). They now print a warning with the reason and list the local addresses that did send traffic, and the HTML report shows the same note at the top. A requested device that is missing next to others that were found gets its own warning.
 - `--fail-under` passed when no device was graded, so a script could treat an empty capture as a clean result. It now exits 1 with "no device was graded".
 
@@ -346,18 +370,21 @@ All notable changes to iotaudit are documented here. This project follows
 ## [0.1.30] - 2026-12-01
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - Domains learned from DNS answers ignored CNAME records. When a device asked for a name that pointed to a CDN (for example an analytics host served through CloudFront), the address was labelled only with the CDN name. Tracker checks and the organisation column then missed the service the device actually contacted. The address is now listed under every name in the CNAME chain of that answer, so trackers behind a CDN alias are reported.
 - When a destination matches both a service and a hosting network (for example a Tuya name on an AWS address), the organisation column now shows the service instead of picking one at random.
 
 ## [0.1.29] - 2026-11-30
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - `iotaudit analyze` and `iotaudit capture` with `--device` stopped with "error: nmap not found" and wrote no report when nmap was not installed, because the port scan is on by default. After a live capture this threw the capture away. A failed scan (nmap missing, timeout, unreachable device, cut-off output) is now skipped with a message, the HTML and JSON reports are still written, and the report header says "port scan: skipped for" the device.
 - `iotaudit auto` no longer stops when an nmap scan times out or returns cut-off output. It skips the scan for that device like other scan errors.
 
 ## [0.1.28] - 2026-11-29
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - A destination with no TLS handshake and no payload to inspect was shown as "TLS/encrypted" in the HTML report and as `"encrypted": true` in the JSON. It now shows "unknown (not verified)", and `encrypted` is `null`.
 - The one-line verdict no longer says "encrypted cloud traffic" when some cloud traffic could not be checked. It says "TLS cloud traffic; some traffic with encryption not verified" instead.
 
@@ -370,6 +397,7 @@ All notable changes to iotaudit are documented here. This project follows
 ## [0.1.27] - 2026-11-28
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - The official MCP Registry entry started the server with `uvx iotaudit mcp`, which does not install the optional `mcp` package, so the server crashed on start with `ModuleNotFoundError`. The entry now adds `--with mcp>=1.2`.
 - `iotaudit-mcp` and `iotaudit mcp` without the `mcp` package now print the install commands and exit with code 2 instead of a traceback.
 
@@ -379,6 +407,7 @@ All notable changes to iotaudit are documented here. This project follows
 ## [0.1.26] - 2026-11-24
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - `iotaudit analyze` (and the `analyze_pcap` MCP tool) on a fresh install read Ethernet captures as raw bytes, printed `unknown LL type [1]` and wrote a report with no devices. The capture reader now loads Scapy's Ethernet, IP and DNS dissectors before opening the file. Thanks to carlosferreyra for the report.
 
 ## [0.1.25] - 2026-11-18
@@ -404,6 +433,7 @@ All notable changes to iotaudit are documented here. This project follows
 ## [0.1.21] - 2026-11-11
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - `--redact` now drops capture metadata (`source`, `iface`, `interface`, `ssid`, `path`, `pcap`) on nested `meta` objects as well as the top-level one, and drops `iface`, `interface`, `ssid` and `pcap` keys wherever they appear. Hint sources and HTTP paths are kept.
 
 ## [0.1.20] - 2026-11-10
@@ -455,6 +485,7 @@ All notable changes to iotaudit are documented here. This project follows
 ## [0.1.14] - 2026-11-02
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - `iotaudit analyze` on a missing or unreadable file now prints a one-line
   error and exits 1 instead of a Python traceback.
 
@@ -608,6 +639,7 @@ All notable changes to iotaudit are documented here. This project follows
   URLs. Also available as the MCP tool `upnp_port_mappings`.
 
 ### Fixed
+- Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - The HTML report is now always escaped. Autoescaping did not apply to `report.html.j2`, so
   names taken from the network (SNI, DNS, hostnames) were inserted unescaped; a crafted name
   could inject markup into a report opened from disk. Reports served by `iotaudit web` were

@@ -322,8 +322,23 @@ def ha_mqtt_messages(
         (f"{base}/generated", str(summary.get("generated") or ""), True),
     ]
     devices = list(summary.get("device_list") or [])
+    base_ids = [device_unique_id(device, i) for i, device in enumerate(devices)]
+    # Redacted summaries hide addresses, so several devices can produce the same name.
+    # Keep the first identifier and number the others, avoiding every existing identifier.
+    reserved = set(base_ids)
+    used: set[str] = set()
+    uids: list[str] = []
+    for original in base_ids:
+        uid = original
+        if uid in used:
+            n = 2
+            while f"{original}_{n}" in reserved or f"{original}_{n}" in used:
+                n += 1
+            uid = f"{original}_{n}"
+        used.add(uid)
+        uids.append(uid)
     for i, device in enumerate(devices):
-        uid = device_unique_id(device, i)
+        uid = uids[i]
         messages.append((f"{base}/device/{uid}/grade", str(device.get("grade") or ""), True))
         messages.append((
             f"{base}/device/{uid}/state",
@@ -384,8 +399,10 @@ def ha_mqtt_messages(
         "icon": "mdi:lan",
     }))
     for i, device in enumerate(devices):
-        uid = device_unique_id(device, i)
+        uid = uids[i]
         label = device.get("name") or device.get("ip") or f"device {i + 1}"
+        if uid != base_ids[i]:
+            label = f"{label} (device {i + 1})"
         messages.append(config("sensor", uid, {
             "name": f"iotaudit {label}",
             "unique_id": uid,
