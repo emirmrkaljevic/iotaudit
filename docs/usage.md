@@ -113,6 +113,12 @@ iotaudit report --pdf report.html
 iotaudit report --pdf results.json --out results.pdf
 ```
 
+To write a normal HTML report, with all the device details, from a saved JSON audit:
+
+```bash
+iotaudit report audit.json --out report.html
+```
+
 `--pdf` on `analyze` and `capture` writes a PDF next to the HTML. Print styles put the grade and verdict at the top of each device (the first device shares page 1 with the title; every later device starts on a new page), keep table rows in one piece, and repeat the table header. The on-screen traffic chart is left out of the PDF.
 
 The renderer is xhtml2pdf, a pure-Python extra (`xhtml2pdf`, pulled in by `iotaudit[pdf]`). No Cairo or Pango install is required. If the extra is not installed, `analyze` and `capture` still write the HTML and print one install line. `iotaudit report --pdf` prints that same line and exits, because the PDF is its only output. The MCP tool `analyze_pcap` takes `pdf=true` together with `report_path` and writes the PDF beside the HTML.

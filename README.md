@@ -41,6 +41,14 @@ iotaudit analyze capture.pcap
 - Flags surprising open ports, public DNS, and what changed since last time.
 - Optional Home Assistant export, and shareable reports you can redact.
 
+To turn a saved JSON audit into an HTML report without redacting it:
+
+```bash
+iotaudit report audit.json --out report.html
+```
+
+This report keeps the device details from the audit. Use `--redact` for a copy to share.
+
 Current release is **0.1.58**. `iotaudit diff` and `--compare` show what changed since the last audit. A sample report and more detail are in the [usage guide](docs/usage.md) and on the [report page](docs/report.md).
 
 ## MCP server

@@ -56,6 +56,8 @@ The command line, print styles, and the xhtml2pdf extra are documented in the [u
 
 `iotaudit export` writes the per-device summary as JSON, CSV, or Markdown. Add `--compare` to fill in what changed, and `--redact` to leave IP addresses out of the summary (devices named only by their IP become "device 1", "device 2", and so on).
 
+To write a normal HTML report from a saved JSON audit, use `iotaudit report audit.json --out report.html`. It keeps all the device details, for reading on your own computer. Add `--redact` to hide local addresses and hostnames.
+
 To share a full report in one step, `iotaudit report audit.json --redact` writes `audit.redacted.html` with local IPs, MACs and hostnames replaced by labels like `lan-1`. Add `--pdf` for a PDF (needs `pip install "iotaudit[pdf]"`). Or keep the JSON copy with `iotaudit redact audit.json`.
 
 Since 0.1.21, `--redact` also drops nested capture metadata (`source`, `iface`, `interface`, `ssid`, `path`, `pcap`) on nested `meta` objects as well as the top-level one, and drops `iface`, `interface`, `ssid` and `pcap` keys wherever they appear. Hint sources and HTTP paths are kept.

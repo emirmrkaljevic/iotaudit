@@ -170,11 +170,13 @@ def _emit_pdf(html: str, pdf_path: Path) -> bool:
     return True
 
 
-def _html_for_report_input(path: Path, *, redact: bool = False) -> str:
+def _html_for_report_input(path: Path, *, redact: bool = False, json_only: bool = False) -> str:
     raw = path.read_text(encoding="utf-8")
     if path.suffix.lower() in {".html", ".htm"} or raw.lstrip().startswith("<"):
         if redact:
             raise ValueError("pass a JSON audit with --redact; HTML reports cannot be redacted in place")
+        if json_only:
+            raise ValueError("pass a JSON audit to create a new HTML report")
         return raw
     try:
         data = json.loads(raw)
@@ -207,11 +209,17 @@ def cmd_report(args) -> int:
     if not src.is_file():
         print(f"error: not a file: {src}", file=sys.stderr)
         return 2
-    if not args.pdf and not args.redact:
-        print("Pass --pdf to write a PDF, or --redact to write a shareable HTML report. "
-              "Example: iotaudit report --redact AUDIT.json",
-              file=sys.stderr)
-        return 2
+    plain_html = not args.pdf and not args.redact
+    if plain_html:
+        if args.out and _same_file(Path(args.out), src):
+            print("error: output path is the same as the input.", file=sys.stderr)
+            return 2
+        if not args.out or Path(args.out).suffix.lower() not in {".html", ".htm"}:
+            print("Pass --pdf to write a PDF, --out REPORT.html to write an HTML report from a JSON audit, "
+                  "or --redact to write a shareable HTML report. "
+                  "Example: iotaudit report --redact AUDIT.json",
+                  file=sys.stderr)
+            return 2
     if args.pdf:
         dest = Path(args.out) if args.out else src.with_suffix(".pdf")
     else:
@@ -220,7 +228,7 @@ def cmd_report(args) -> int:
         print("error: output path is the same as the input.", file=sys.stderr)
         return 2
     try:
-        html = _html_for_report_input(src, redact=args.redact)
+        html = _html_for_report_input(src, redact=args.redact, json_only=plain_html)
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -233,7 +241,8 @@ def cmd_report(args) -> int:
     if problem:
         print(problem, file=sys.stderr)
         return 1
-    print(f"Redacted HTML report written to {dest.resolve()}")
+    kind = "HTML report" if plain_html else "Redacted HTML report"
+    print(f"{kind} written to {dest.resolve()}")
     return 0
 
 
@@ -789,14 +798,16 @@ def build_parser() -> argparse.ArgumentParser:
     rd.add_argument("--out", help="output path (default: AUDIT.redacted.json next to the input)")
     rd.set_defaults(func=cmd_redact)
 
-    r = sub.add_parser("report", help="write a PDF or shareable HTML report from saved JSON")
+    r = sub.add_parser("report", help="write an HTML or PDF report from saved JSON")
     r.add_argument("input", help="saved device JSON, or an HTML report")
     r.add_argument("--pdf", action="store_true",
                    help='write a PDF next to the input (needs: pip install "iotaudit[pdf]")')
     r.add_argument("--redact", action="store_true",
                    help="leave out local IPs, MACs and hostnames (JSON audits only); "
                         "without --pdf, writes a .redacted.html report")
-    r.add_argument("--out", help="output path (default: .pdf next to the input, or .redacted.html with --redact)")
+    r.add_argument("--out", help="output path; use --out REPORT.html without --pdf or --redact to write "
+                        "a normal HTML report from a JSON audit "
+                        "(default: .pdf next to the input, or .redacted.html with --redact)")
     r.set_defaults(func=cmd_report)
 
     s = sub.add_parser("scan", help="nmap open-port scan of one device")

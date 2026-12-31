@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- iotaudit report AUDIT.json --out REPORT.html writes a normal HTML report, without redacting it, from a saved JSON audit.
+
 ## [0.1.58] - 2026-12-31
 
 ### Added
