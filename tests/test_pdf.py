@@ -185,14 +185,21 @@ def test_render_pdf_paginates_per_device_without_cutting_rows(tmp_path):
     texts = [(page.extract_text() or "") for page in reader.pages]
     assert len(texts) >= 3
     assert "192.168.1.50" in texts[0] and "Verdict" in texts[0]
-    second_at = next(i for i, text in enumerate(texts) if "192.168.1.51" in text)
+    assert "2 devices, worst grade first" in texts[0]
+    # The overview on the first page names every device; find the second
+    # device's own section on a later page.
+    second_at = next(
+        i for i, text in enumerate(texts)
+        if i > 0 and "192.168.1.51" in text and "Verdict" in text
+    )
     assert second_at > 1
     assert "Verdict" in texts[second_at]
     assert "host-70" not in texts[second_at]
     # Continuation pages repeat the destination header and do not pile rows up.
     assert "Country" in texts[1]
     blob = "\n".join(texts)
-    assert blob.count(" out / ") - blob.count("bytes out / ") == 84
+    # 84 destination rows plus one country summary for each of the two devices.
+    assert blob.count(" out / ") == 86
     for page in reader.pages:
         ys = sorted(_host_row_ys(page))
         for earlier, later in zip(ys, ys[1:], strict=False):
