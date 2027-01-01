@@ -30,6 +30,8 @@ SCAN_ERRORS = (RuntimeError, ValueError, OSError, subprocess.SubprocessError, ET
 
 
 def _finish(col, args, meta) -> int:
+    if _audit_output_problem(args):
+        return 2
     scans = {}
     if getattr(args, "scan", False):
         from .scan import nmap_scan
@@ -146,6 +148,32 @@ def _collides_with_input(dest: Path, *sources) -> bool:
         if source and _same_file(dest, Path(source)):
             print("error: output path is the same as the input.", file=sys.stderr)
             return True
+    return False
+
+
+def _audit_output_problem(args) -> bool:
+    # Return True when audit outputs would replace the earlier audit or each other.
+    out = Path(args.out)
+    outputs = [
+        ("JSON", Path(args.json or str(out.with_suffix(".json")))),
+        ("HTML report", out),
+    ]
+    if getattr(args, "pdf", False):
+        outputs.append(("PDF", out.with_suffix(".pdf")))
+    compare = getattr(args, "compare", None)
+    if compare:
+        for _kind, dest in outputs:
+            if _same_file(dest, Path(compare)):
+                print(f"error: output path {dest} is the same as the earlier audit given with --compare. "
+                      "Choose another --out or --json path to keep the earlier audit.", file=sys.stderr)
+                return True
+    for index, (kind, dest) in enumerate(outputs):
+        for other_kind, other in outputs[index + 1:]:
+            if _same_file(dest, other):
+                print(f"error: the {kind} and the {other_kind} would both be written to {dest}. "
+                      "Choose different output paths, for example --out report.html --json report.json.",
+                      file=sys.stderr)
+                return True
     return False
 
 
@@ -347,6 +375,8 @@ def add_ha_mqtt_args(sp) -> None:
 
 
 def cmd_capture(args) -> int:
+    if _audit_output_problem(args):
+        return 2
     if args.duration < 1:
         print("error: --duration must be at least 1 second.", file=sys.stderr)
         return 2
@@ -551,7 +581,7 @@ def _analyze_output_collides(args) -> bool:
 def cmd_analyze(args) -> int:
     from scapy.error import Scapy_Exception
 
-    if _analyze_output_collides(args):
+    if _analyze_output_collides(args) or _audit_output_problem(args):
         return 2
     try:
         col = from_pcap(args.pcap, Collector(args.device))

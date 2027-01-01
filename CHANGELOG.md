@@ -11,6 +11,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- analyze and capture now stop before doing any work if an output would overwrite the earlier audit given with --compare, or if the HTML, JSON and PDF outputs would overwrite each other.
 - A PDF export that fails or is interrupted now keeps the previous PDF, including a read-only one, and removes only its own partial file.
 - Saved JSON audits now keep capture warnings, so HTML and PDF reports made later from that JSON, including redacted ones, still show them.
 - Reports from auto mode, web uploads and the MCP server now show the same kinds of warnings about empty, incomplete or unmatched captures as the analyze command. MCP results include these warnings as capture_warnings on each returned device.
