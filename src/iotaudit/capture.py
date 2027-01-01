@@ -2450,6 +2450,30 @@ class Collector:
             self._account(ip.src, ip.dst, l4.dport, proto, len(ip), b, payload, outbound=True,
                           tls_probe=True, hello=hello, request=request, mqtt=mqtt,
                           sport=int(l4.sport), binary=binary)
+            # Both ends are being audited, as in analyze without --device and in auto.
+            # The receiver also needs this packet. Reuse the sender's joined messages
+            # so each TCP stream is reassembled only once.
+            if (ip.dst != ip.src and self._wanted(ip.dst)
+                    and not is_broadcast_or_multicast(ip.dst)):
+                self._account(ip.dst, ip.src, int(l4.sport), proto, len(ip), b, payload,
+                              outbound=False, tls_probe=False)
+                if payload:
+                    received = []
+                    if proto == "tcp":
+                        received = _cleartext_auth_kinds(payload, int(l4.dport), request, mqtt,
+                                                         int(l4.sport), binary)
+                    elif int(l4.dport) in _SNMP_PORTS:
+                        community = parse_snmp_community(payload, int(l4.sport), int(l4.dport))
+                        if community:
+                            received = [community]
+                    if received:
+                        lan = is_private(ip.src) or is_broadcast_or_multicast(ip.src)
+                        store = self.lan_flows if lan else self.flows
+                        f = store[(ip.dst, ip.src, int(l4.sport), proto)]
+                        if proto == "tcp":
+                            f.plaintext_auth_in.update(received)
+                        else:
+                            f.plaintext_auth.update(received)
         # Inbound to focused device (bytes_in)
         elif self._wanted(ip.dst):
             self._account(ip.dst, ip.src, l4.sport if hasattr(l4, "sport") else l4.dport,
