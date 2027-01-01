@@ -23,12 +23,14 @@ from pathlib import Path
 
 from .analyze import build_devices, to_dict
 from .arp import resolve_iface
-from .capture import Collector, from_pcap
+from .capture import Collector, coverage_warnings, from_pcap
 from .consent import require_consent
 from .diff import audit_from_devices, diff_audits, format_diff, load_audit
 from .discover import arp_sweep, format_table
 from .enrich import Geo
+from .geoip import explicit_geoip_warning
 from .ha import _count
+from .pcapcheck import truncation_warning
 from .pdf import PdfExtraMissing, write_pdf
 from .report import render_html
 
@@ -487,6 +489,7 @@ def run_auto(
             if isinstance(elapsed, int) and elapsed >= 0:
                 meta["duration"] = elapsed
             collector = from_pcap(str(pcap), Collector([d["ip"] for d in audited]))
+            cut = truncation_warning(pcap)
     except (RuntimeError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -502,6 +505,35 @@ def run_auto(
             known_devices=audited,
         )
     ]
+    warnings: list[str] = []
+    if collector.packets_seen == 0 or (collector.packets_ipv4 == 0 and collector.packets_ipv6 == 0):
+        warnings.extend(coverage_warnings(collector, None, []))
+    else:
+        quiet = []
+        for d in devices:
+            ipv6 = d.get("ipv6") or {}
+            seen = (
+                d.get("destinations") or d.get("lan_peers") or d.get("broadcasts")
+                or collector.local_sources.get(d["ip"]) or ipv6.get("flows")
+            )
+            if not seen:
+                quiet.append(d["ip"])
+        if quiet:
+            noun = "address" if len(quiet) == 1 else "addresses"
+            warnings.append(
+                f"No traffic was observed to or from {len(quiet)} discovered {noun}: "
+                + ", ".join(quiet)
+                + ". The grade for a quiet device relies only on the other checks."
+            )
+    if cut:
+        warnings.append(cut)
+    geo_note = explicit_geoip_warning(getattr(args, "geoip", None))
+    if geo_note:
+        warnings.append(geo_note)
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if warnings:
+        meta["warnings"] = warnings
     json_path.write_text(json.dumps(devices, indent=2), encoding="utf-8")
     html = render_html(devices, meta)
     html_path.write_text(html, encoding="utf-8")

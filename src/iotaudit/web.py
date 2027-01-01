@@ -100,13 +100,21 @@ def parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str | Non
 
 def analyze_pcap_file(path: Path, out_html: Path, device: str | None = None) -> list[dict]:
     from .analyze import build_devices, to_dict
-    from .capture import Collector, from_pcap
+    from .capture import Collector, coverage_warnings, from_pcap
     from .enrich import Geo
+    from .pcapcheck import truncation_warning
     from .report import render_html
 
-    col = from_pcap(str(path), Collector([device] if device else None))
+    selected = [device] if device else None
+    col = from_pcap(str(path), Collector(selected))
     devs = [to_dict(d) for d in build_devices(col, Geo())]
-    meta = {"source": f"upload:{path.name}"}
+    meta: dict = {"source": f"upload:{path.name}"}
+    warnings = coverage_warnings(col, selected, [d["ip"] for d in devs])
+    cut = truncation_warning(path)
+    if cut:
+        warnings.append(cut)
+    if warnings:
+        meta["warnings"] = warnings
     apps = getattr(col, "apps", None)
     if apps:
         meta["source"] += " (PCAPdroid, apps: " + ", ".join(sorted(apps)[:8]) + ")"

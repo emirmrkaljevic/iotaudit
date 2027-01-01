@@ -11,6 +11,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- Reports from auto mode, web uploads and the MCP server now show the same kinds of warnings about empty, incomplete or unmatched captures as the analyze command. MCP results include these warnings as capture_warnings on each returned device.
 - Audits of several devices now count the data each device receives from other audited devices on the local network, and flag unencrypted logins that the receiving device got from them.
 - Home Assistant MQTT exports now publish separate topics and sensors for devices whose names produce the same identifier, as happens in redacted summaries.
 - Comparing two audits now matches each device separately when several devices share a MAC address, using the IP address first and then a unique hostname.

@@ -13,6 +13,10 @@ A report for a Tuya-associated pet feeder (anonymized). The one-line verdict sit
 
 Open [sample-report.html](examples/sample-report.html) in a browser for the full version.
 
+## Capture warnings
+
+If a capture is empty, was cut off, or contains no traffic for a selected device, the HTML report starts with a warning. This applies to analyze, capture, auto mode, uploads to the local web UI, and reports from the MCP server. In auto mode, discovered devices that sent and received no traffic are listed together in one warning.
+
 ## Traffic over time
 
 The chart shows only data the device sent to internet destinations. Time starts at the first upload seen from that device and counts forward, so a chart in a redacted report adds no clock time. Intervals with no outgoing internet data stay blank, keeping the distance between uploads. Captures longer than 20 minutes combine several 10 second intervals into one bar, with at most 120 bars. The totals under the chart also appear in print and PDF, where the chart itself is hidden.

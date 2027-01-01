@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 
 from .analyze import build_devices, to_dict
-from .capture import Collector, from_pcap, live
+from .capture import Collector, coverage_warnings, from_pcap, live
 from .diff import diff_results as compare_audits
 from .enrich import Geo
 from .report import render_html
@@ -51,9 +51,21 @@ def create_server():
         """
         if pdf and not report_path:
             raise ValueError("pdf=true needs report_path so the PDF is written next to the HTML.")
-        devs = [to_dict(d) for d in build_devices(from_pcap(path, Collector(device_ips)), Geo())]
+        from .pcapcheck import truncation_warning
+
+        col = from_pcap(path, Collector(device_ips))
+        devs = [to_dict(d) for d in build_devices(col, Geo())]
+        warnings = coverage_warnings(col, device_ips, [d["ip"] for d in devs])
+        cut = truncation_warning(path)
+        if cut:
+            warnings.append(cut)
+        for d in devs if warnings else []:
+            d["capture_warnings"] = list(warnings)
+        meta: dict = {"source": path}
+        if warnings:
+            meta["warnings"] = warnings
         if report_path:
-            html = render_html(devs, {"source": path})
+            html = render_html(devs, meta)
             with open(report_path, "w", encoding="utf-8") as fh:
                 fh.write(html)
             if pdf:
@@ -76,7 +88,12 @@ def create_server():
         if not i_own_this_network:
             raise ValueError("User must confirm they own this network and devices.")
         col = live(iface, min(seconds, 1800), Collector(device_ips))
-        return [to_dict(d) for d in build_devices(col, Geo())]
+        devs = [to_dict(d) for d in build_devices(col, Geo())]
+        warnings = coverage_warnings(col, device_ips, [d["ip"] for d in devs])
+        if warnings:
+            for d in devs:
+                d["capture_warnings"] = list(warnings)
+        return devs
 
     @mcp.tool()
     def scan_device(ip: str, i_own_this_network: bool = False) -> list[dict]:
