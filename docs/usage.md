@@ -164,6 +164,8 @@ report=$(iotaudit diff "$HOME/iotaudit/yesterday.json" "$HOME/iotaudit/today.jso
 exit 0
 ```
 
+Comparisons also show the capture warnings saved in either audit, naming whether they belong to the earlier audit, the later audit or both. The JSON output of diff has these as capture_warnings with old and new lists. Warnings alone do not change the exit code.
+
 LAN peers are not compared. Open ports are the scanned `open_ports`, not the remote port a destination was contacted on. UPnP is read from findings with category `upnp`, or from a top-level `upnp.mappings` list joined on `internal_client`. An audit saved without a UPnP check has no forwards, so the next audit's forwards show up as new. Other findings are not listed one by one; a grade or verdict change still shows when those findings moved the grade or the verdict.
 
 The earlier audit is never overwritten. If --out, --json or the PDF would replace the file given with --compare, or if two outputs would be written to the same file, analyze and capture stop with exit code 2 before reading the capture or starting to capture.

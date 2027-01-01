@@ -197,7 +197,7 @@ def diff_audits(
         "new_devices": sum(1 for device in devices if device["status"] == "new"),
         "gone_devices": sum(1 for device in devices if device["status"] == "gone"),
     }
-    return {
+    result = {
         "old": old_label,
         "new": new_label,
         "security_relevant": security,
@@ -206,6 +206,23 @@ def diff_audits(
         "summary": summary,
         "devices": devices,
     }
+    old_warnings = _audit_warnings(old)
+    new_warnings = _audit_warnings(new)
+    if old_warnings or new_warnings:
+        # A warning limits how far the comparison can be trusted, but is not a new risk.
+        result["capture_warnings"] = {"old": old_warnings, "new": new_warnings}
+    return result
+
+
+def _audit_warnings(audit: Audit) -> list[str]:
+    found = list(audit.capture_warnings)
+    for device in audit.devices:
+        saved = device.get("capture_warnings")
+        if isinstance(saved, list):
+            for warning in saved:
+                if isinstance(warning, str) and warning and warning not in found:
+                    found.append(warning)
+    return found
 
 
 def format_diff(result: dict) -> str:
@@ -222,6 +239,22 @@ def format_diff(result: dict) -> str:
         ),
         "",
     ]
+    warnings = result.get("capture_warnings") or {}
+    old_warnings = warnings.get("old") or []
+    new_warnings = warnings.get("new") or []
+    warning_lines = []
+    for warning in old_warnings:
+        if warning in new_warnings:
+            warning_lines.append("warning: both audits: " + warning)
+        else:
+            warning_lines.append("warning: earlier audit: " + warning)
+    for warning in new_warnings:
+        if warning not in old_warnings:
+            warning_lines.append("warning: later audit: " + warning)
+    if warning_lines:
+        lines.extend(warning_lines)
+        lines.append("A limited capture can make traffic or devices appear to be missing or new.")
+        lines.append("")
     for device in result["devices"]:
         if device["status"] == "unchanged":
             continue
