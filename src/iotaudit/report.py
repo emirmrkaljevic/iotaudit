@@ -147,8 +147,8 @@ GEOIP_SAVED_WARNING = (
 )
 
 
-def attach_capture_warnings(devices: list[dict], warnings, geo_note: str | None = None) -> None:
-    # Keep capture warnings in the saved list of devices for reports made later.
+def saved_capture_warnings(warnings, geo_note: str | None = None) -> list[str]:
+    # Warnings suitable for saving in the saved list of devices for reports made later.
     saved: list[str] = []
     for warning in warnings or []:
         if geo_note and warning == geo_note:
@@ -156,6 +156,12 @@ def attach_capture_warnings(devices: list[dict], warnings, geo_note: str | None 
             warning = GEOIP_SAVED_WARNING
         if warning not in saved:
             saved.append(warning)
+    return saved
+
+
+def attach_capture_warnings(devices: list[dict], warnings, geo_note: str | None = None) -> None:
+    # Keep capture warnings in the saved list of devices for reports made later.
+    saved = saved_capture_warnings(warnings, geo_note)
     if saved:
         for device in devices:
             device["capture_warnings"] = list(saved)

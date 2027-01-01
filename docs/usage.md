@@ -143,6 +143,8 @@ Exit code **1** when something security-relevant appeared: a device, a destinati
 
 `--summary-json` on `auto`, `capture` and `analyze` prints the compact grade summary (the same JSON as `iotaudit export`) on stdout, so a script can read it without a second command. Human status lines then go to stderr, so the JSON stays clean to pipe. `--fail-under B` exits 1 when the worst device grade is worse than B (A is best, F is worst). A grade that equals the threshold still passes. When no device was graded (an empty capture or a `--device` address that never appears), `--fail-under` exits 1 instead of passing. `export` accepts `--fail-under` too.
 
+Summary JSON and exported summaries keep capture warnings too, and so do the Home Assistant files and MQTT summaries from auto mode. JSON summaries have a top-level capture_warnings list, CSV adds a column with that name, and Markdown lists the warnings below the table. These appear only when there are warnings. A new audit also includes them when no device was graded. Redacted exports hide the addresses in the warnings.
+
 If `analyze` or `capture` grades nothing, or a `--device` address has no traffic in the capture, iotaudit prints a warning that says why (no packets, no IP traffic such as a Wi-Fi monitor-mode capture, or the address was not seen) and lists the local addresses that did send traffic. The same note appears at the top of the HTML report.
 
 ```bash

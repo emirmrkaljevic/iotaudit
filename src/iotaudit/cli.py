@@ -21,7 +21,7 @@ from .enrich import Geo
 from .geoip import explicit_geoip_warning
 from .pcapcheck import truncation_warning
 from .pdf import PdfExtraMissing, write_pdf
-from .report import attach_capture_warnings, render_html
+from .report import attach_capture_warnings, render_html, saved_capture_warnings
 from .upnp import RISKY_PORTS as RISKY
 
 # What a failed nmap run can raise: missing binary (RuntimeError), a public or
@@ -95,6 +95,7 @@ def _finish(col, args, meta) -> int:
             return 2
     html = render_html(devices, meta)
     attach_capture_warnings(devices, warnings, geo_note)
+    summary_warnings = saved_capture_warnings(warnings, geo_note)
     try:
         Path(json_path).write_text(json.dumps(devices, indent=2))
         out.write_text(html, encoding="utf-8")
@@ -120,7 +121,7 @@ def _finish(col, args, meta) -> int:
             print(f"PDF written to {pdf_path.resolve()}", file=human)
     if compare_error is not None:
         print(f"error: --compare: {compare_error}", file=sys.stderr)
-        return scripting_exit(args, devices, None, 2)
+        return scripting_exit(args, devices, None, 2, capture_warnings=summary_warnings)
     if previous is not None:
         result = diff_audits(
             previous, audit_from_devices(devices),
@@ -129,8 +130,8 @@ def _finish(col, args, meta) -> int:
         print(file=human)
         print(format_diff(result), end="", file=human)
         rc = 1 if result["security_relevant"] else 0
-        return scripting_exit(args, devices, result, rc)
-    return scripting_exit(args, devices, None, 0)
+        return scripting_exit(args, devices, result, rc, capture_warnings=summary_warnings)
+    return scripting_exit(args, devices, None, 0, capture_warnings=summary_warnings)
 
 
 def _same_file(dest: Path, src: Path) -> bool:
@@ -326,7 +327,7 @@ def cmd_export(args) -> int:
 
         if _collides_with_input(pathlib.Path(args.out).expanduser(), args.audit, args.compare):
             return 2
-    summary = ha_summary(new.devices, diff)
+    summary = ha_summary(new.devices, diff, capture_warnings=new.capture_warnings)
     if args.redact:
         summary = redact_summary(summary, new.devices)
     if args.format in ("csv", "md"):

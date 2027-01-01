@@ -32,7 +32,7 @@ from .geoip import explicit_geoip_warning
 from .ha import _count
 from .pcapcheck import truncation_warning
 from .pdf import PdfExtraMissing, write_pdf
-from .report import attach_capture_warnings, render_html
+from .report import attach_capture_warnings, render_html, saved_capture_warnings
 
 DEFAULT_DURATION = 60
 MAX_DURATION = 3600
@@ -536,6 +536,7 @@ def run_auto(
         meta["warnings"] = warnings
     html = render_html(devices, meta)
     attach_capture_warnings(devices, warnings, geo_note)
+    summary_warnings = saved_capture_warnings(warnings, geo_note)
     json_path.write_text(json.dumps(devices, indent=2), encoding="utf-8")
     html_path.write_text(html, encoding="utf-8")
 
@@ -552,13 +553,13 @@ def run_auto(
 
     if previous_path is None:
         print("No earlier audit in this folder. Nothing to compare.", file=sys.stderr)
-        mqtt_rc = _write_ha(args, devices, None, when)
-        return scripting_exit(args, devices, None, mqtt_rc, now=when)
+        mqtt_rc = _write_ha(args, devices, None, when, summary_warnings)
+        return scripting_exit(args, devices, None, mqtt_rc, now=when, capture_warnings=summary_warnings)
     try:
         previous = load_audit(previous_path)
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"error: --compare: {exc}", file=sys.stderr)
-        return scripting_exit(args, devices, None, 2, now=when)
+        return scripting_exit(args, devices, None, 2, now=when, capture_warnings=summary_warnings)
     result = diff_audits(
         previous,
         audit_from_devices(devices),
@@ -567,19 +568,20 @@ def run_auto(
     )
     print(file=human)
     print(format_diff(result), end="", file=human)
-    mqtt_rc = _write_ha(args, devices, result, when)
+    mqtt_rc = _write_ha(args, devices, result, when, summary_warnings)
     rc = 1 if result["security_relevant"] else mqtt_rc
-    return scripting_exit(args, devices, result, rc, now=when)
+    return scripting_exit(args, devices, result, rc, now=when, capture_warnings=summary_warnings)
 
 
-def _write_ha(args, devices: list[dict], diff: dict | None, when: datetime) -> int:
+def _write_ha(args, devices: list[dict], diff: dict | None, when: datetime,
+              capture_warnings=None) -> int:
     path = getattr(args, "ha_json", None)
     mqtt = getattr(args, "ha_mqtt", None)
     if not path and not mqtt:
         return 0
     from .ha import ha_summary, publish_ha_mqtt, write_ha_summary
 
-    summary = ha_summary(devices, diff, now=when)
+    summary = ha_summary(devices, diff, now=when, capture_warnings=capture_warnings)
     if path:
         try:
             dest = write_ha_summary(path, summary)

@@ -37,9 +37,24 @@ def grade_worse_than(grade: str | None, threshold: str) -> bool:
     return _GRADES.index(grade) > _GRADES.index(threshold)
 
 
-def emit_summary_json(devices: list[dict], diff: dict | None = None, now: datetime | None = None) -> None:
+def device_capture_warnings(devices) -> list[str]:
+    """Unique text warnings saved on the devices of an audit."""
+    found: list[str] = []
+    for device in devices or []:
+        if not isinstance(device, dict):
+            continue
+        saved = device.get("capture_warnings")
+        if isinstance(saved, list):
+            for warning in saved:
+                if isinstance(warning, str) and warning and warning not in found:
+                    found.append(warning)
+    return found
+
+
+def emit_summary_json(devices: list[dict], diff: dict | None = None, now: datetime | None = None,
+                      capture_warnings=None) -> None:
     """Write the compact grade summary to stdout."""
-    print(json.dumps(ha_summary(devices, diff, now=now), indent=2))
+    print(json.dumps(ha_summary(devices, diff, now=now, capture_warnings=capture_warnings), indent=2))
 
 
 def fail_under_exit(devices: list[dict], threshold: str | None) -> int:
@@ -70,6 +85,7 @@ def scripting_exit(
     diff: dict | None = None,
     other_rc: int = 0,
     now: datetime | None = None,
+    capture_warnings=None,
 ) -> int:
     """Print --summary-json if asked, then combine --fail-under with another exit code.
 
@@ -77,7 +93,7 @@ def scripting_exit(
     or a non-zero other_rc becomes the exit code.
     """
     if getattr(args, "summary_json", False):
-        emit_summary_json(devices, diff, now=now)
+        emit_summary_json(devices, diff, now=now, capture_warnings=capture_warnings)
     fail_rc = fail_under_exit(devices, getattr(args, "fail_under", None))
     if other_rc == 2:
         return 2
@@ -131,7 +147,8 @@ def _diff_record(index: dict, mac: str | None, raw_ip) -> dict | None:
     return None
 
 
-def ha_summary(devices: list[dict], diff: dict | None = None, now: datetime | None = None) -> dict:
+def ha_summary(devices: list[dict], diff: dict | None = None, now: datetime | None = None,
+               capture_warnings=None) -> dict:
     """Build the summary. ``changed`` is None for every device when there is no earlier run."""
     index = _diff_index(diff)
     rows = []
@@ -154,7 +171,10 @@ def ha_summary(devices: list[dict], diff: dict | None = None, now: datetime | No
             "status": status,
         })
     gone = [r for r in (diff or {}).get("devices") or [] if r.get("status") == "gone"]
-    return {
+    warnings = device_capture_warnings(
+        [{"capture_warnings": list(capture_warnings or [])}] + list(devices)
+    )
+    summary = {
         "generated": (now or datetime.now()).isoformat(timespec="seconds"),
         "devices": len(rows),
         "worst_grade": worst_grade(rows),
@@ -164,6 +184,9 @@ def ha_summary(devices: list[dict], diff: dict | None = None, now: datetime | No
         "security_relevant": bool(diff and diff.get("security_relevant")),
         "device_list": rows,
     }
+    if warnings:
+        summary["capture_warnings"] = warnings
+    return summary
 
 
 def write_ha_summary(path: str | Path, summary: dict) -> Path:
@@ -185,12 +208,25 @@ CSV_FIELDS = ["name", "ip", "grade", "findings", "changed", "status"]
 def summary_csv(summary: dict) -> str:
     """One row per device, for spreadsheets. ``changed`` is empty on a first run."""
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS, lineterminator="\n")
+    warnings = summary.get("capture_warnings") or []
+    fields = list(CSV_FIELDS)
+    if warnings:
+        fields.append("capture_warnings")
+    writer = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
-    for row in summary.get("device_list") or []:
+    rows = list(summary.get("device_list") or [])
+    if warnings and not rows:
+        rows = [dict.fromkeys(CSV_FIELDS)]
+    for row in rows:
         out = {k: row.get(k) for k in CSV_FIELDS}
         if out["changed"] is not None:
             out["changed"] = "yes" if out["changed"] else "no"
+        if warnings:
+            text = " ".join(str(w) for w in warnings)
+            # A saved audit may have been edited; keep spreadsheets from running formulas.
+            if text.lstrip().startswith(("=", "+", "-", "@")):
+                text = "'" + text
+            out["capture_warnings"] = text
         writer.writerow(out)
     return buf.getvalue()
 
@@ -214,6 +250,10 @@ def summary_markdown(summary: dict) -> str:
     ]
     for row in summary.get("device_list") or []:
         lines.append("| " + " | ".join(cell(row.get(k)) for k in CSV_FIELDS) + " |")
+    warnings = summary.get("capture_warnings") or []
+    if warnings:
+        lines.extend(["", "Capture warnings:", ""])
+        lines.extend("- " + " ".join(str(w).splitlines()) for w in warnings)
     return "\n".join(lines) + "\n"
 
 
@@ -263,6 +303,18 @@ def redact_summary(summary: dict, devices: list[dict] | None = None) -> dict:
         row["name"] = name
         row["ip"] = None
         out["device_list"].append(row)
+    if summary.get("capture_warnings"):
+        hidden = redact_audit({
+            "devices": list(devices or []),
+            "summary_warnings": list(summary["capture_warnings"]),
+        })["summary_warnings"]
+        redacted_warnings = []
+        for warning in hidden:
+            warning = _IPV4.sub(hide_ip, warning)
+            warning = _IPV6.sub(hide_ip, warning)
+            if warning not in redacted_warnings:
+                redacted_warnings.append(warning)
+        out["capture_warnings"] = redacted_warnings
     out["redacted"] = True
     return out
 

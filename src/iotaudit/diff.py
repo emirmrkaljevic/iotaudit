@@ -51,6 +51,7 @@ class Audit:
 
     devices: list[dict]
     upnp_by_ip: dict[str, list[dict]] = field(default_factory=dict)
+    capture_warnings: list[str] = field(default_factory=list)
 
 
 def load_audit(path: str | Path) -> Audit:
@@ -128,7 +129,18 @@ def audit_from_json(data: object) -> Audit:
         if not isinstance(device, dict):
             raise ValueError(f"device {index} is not an object")
     check_device_fields(devices)
-    return Audit(devices=list(devices), upnp_by_ip=upnp_by_ip)
+    meta_warnings: list[str] = []
+    if isinstance(data, dict) and isinstance(data.get("devices"), list):
+        meta = data.get("meta")
+        if isinstance(meta, dict):
+            raw = meta.get("warnings")
+            if isinstance(raw, str):
+                raw = [raw]
+            if isinstance(raw, list):
+                for warning in raw:
+                    if isinstance(warning, str) and warning and warning not in meta_warnings:
+                        meta_warnings.append(warning)
+    return Audit(devices=list(devices), upnp_by_ip=upnp_by_ip, capture_warnings=meta_warnings)
 
 
 def audit_from_devices(
