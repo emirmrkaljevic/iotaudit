@@ -32,7 +32,7 @@ from .geoip import explicit_geoip_warning
 from .ha import _count
 from .pcapcheck import truncation_warning
 from .pdf import PdfExtraMissing, write_pdf
-from .report import render_html
+from .report import attach_capture_warnings, render_html
 
 DEFAULT_DURATION = 60
 MAX_DURATION = 3600
@@ -534,8 +534,9 @@ def run_auto(
         print(f"warning: {warning}", file=sys.stderr)
     if warnings:
         meta["warnings"] = warnings
-    json_path.write_text(json.dumps(devices, indent=2), encoding="utf-8")
     html = render_html(devices, meta)
+    attach_capture_warnings(devices, warnings, geo_note)
+    json_path.write_text(json.dumps(devices, indent=2), encoding="utf-8")
     html_path.write_text(html, encoding="utf-8")
 
     from .ha import human_stream, scripting_exit

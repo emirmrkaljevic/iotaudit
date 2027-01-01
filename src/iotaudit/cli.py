@@ -21,7 +21,7 @@ from .enrich import Geo
 from .geoip import explicit_geoip_warning
 from .pcapcheck import truncation_warning
 from .pdf import PdfExtraMissing, write_pdf
-from .report import render_html
+from .report import attach_capture_warnings, render_html
 from .upnp import RISKY_PORTS as RISKY
 
 # What a failed nmap run can raise: missing binary (RuntimeError), a public or
@@ -92,6 +92,7 @@ def _finish(col, args, meta) -> int:
         if any(_collides_with_input(dest, meta["pcap_path"]) for dest in outputs):
             return 2
     html = render_html(devices, meta)
+    attach_capture_warnings(devices, warnings, geo_note)
     try:
         Path(json_path).write_text(json.dumps(devices, indent=2))
         out.write_text(html, encoding="utf-8")

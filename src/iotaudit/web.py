@@ -103,7 +103,7 @@ def analyze_pcap_file(path: Path, out_html: Path, device: str | None = None) -> 
     from .capture import Collector, coverage_warnings, from_pcap
     from .enrich import Geo
     from .pcapcheck import truncation_warning
-    from .report import render_html
+    from .report import attach_capture_warnings, render_html
 
     selected = [device] if device else None
     col = from_pcap(str(path), Collector(selected))
@@ -115,6 +115,7 @@ def analyze_pcap_file(path: Path, out_html: Path, device: str | None = None) -> 
         warnings.append(cut)
     if warnings:
         meta["warnings"] = warnings
+        attach_capture_warnings(devs, warnings)
     apps = getattr(col, "apps", None)
     if apps:
         meta["source"] += " (PCAPdroid, apps: " + ", ".join(sorted(apps)[:8]) + ")"

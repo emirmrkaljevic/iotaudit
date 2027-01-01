@@ -21,6 +21,8 @@ If a capture is empty, was cut off, or contains no traffic for a selected device
 
 The chart shows only data the device sent to internet destinations. Time starts at the first upload seen from that device and counts forward, so a chart in a redacted report adds no clock time. Intervals with no outgoing internet data stay blank, keeping the distance between uploads. Captures longer than 20 minutes combine several 10 second intervals into one bar, with at most 120 bars. The totals under the chart also appear in print and PDF, where the chart itself is hidden.
 
+When warnings occur, they are also saved in the JSON as capture_warnings on each device, so a report made later with iotaudit report still shows them. Redaction hides local addresses in these warnings. If a country database problem caused the warning, the saved copy leaves out the file path.
+
 ## Reports with several devices
 
 When a report covers more than one device, it starts with an overview ordered from the worst grade to the best. Each device name links to its own section below. The detail sections keep their original order.

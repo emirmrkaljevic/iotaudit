@@ -141,6 +141,46 @@ def device_overview(devices: list[dict]) -> list[dict]:
     return sorted(rows, key=order)
 
 
+GEOIP_SAVED_WARNING = (
+    "The country database given with --geoip could not be used as requested. "
+    "Destination countries in this report may come from the default database or be missing."
+)
+
+
+def attach_capture_warnings(devices: list[dict], warnings, geo_note: str | None = None) -> None:
+    # Keep capture warnings in the saved list of devices for reports made later.
+    saved: list[str] = []
+    for warning in warnings or []:
+        if geo_note and warning == geo_note:
+            # The terminal names the file; a saved audit should not carry its path.
+            warning = GEOIP_SAVED_WARNING
+        if warning not in saved:
+            saved.append(warning)
+    if saved:
+        for device in devices:
+            device["capture_warnings"] = list(saved)
+
+
+def _with_saved_warnings(devices: list[dict], meta: dict | None) -> dict:
+    meta = dict(meta or {})
+    current = meta.get("warnings") or []
+    saved_any = any(isinstance(d, dict) and d.get("capture_warnings") for d in devices or [])
+    if not saved_any:
+        return meta
+    merged = list(current) if isinstance(current, (list, tuple)) else [current]
+    for d in devices:
+        if not isinstance(d, dict):
+            continue
+        saved = d.get("capture_warnings")
+        if isinstance(saved, list):
+            for warning in saved:
+                if isinstance(warning, str) and warning and warning not in merged:
+                    merged.append(warning)
+    if merged:
+        meta["warnings"] = merged
+    return meta
+
+
 def render_html(devices: list[dict], meta: dict | None = None) -> str:
     env = Environment(loader=PackageLoader("iotaudit", "templates"),
                       autoescape=True)  # names come from the network: always escape
@@ -150,5 +190,5 @@ def render_html(devices: list[dict], meta: dict | None = None) -> str:
     env.globals["device_overview"] = device_overview
     env.filters["by_severity"] = sorted_findings
     tpl = env.get_template("report.html.j2")
-    return tpl.render(devices=devices, meta=meta or {}, version=__version__,
+    return tpl.render(devices=devices, meta=_with_saved_warnings(devices, meta), version=__version__,
                       generated=dt.datetime.now().strftime("%Y-%m-%d %H:%M"))
