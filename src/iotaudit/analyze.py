@@ -513,11 +513,18 @@ def _add_ipv6_destinations(col, devices: dict, by_mac: dict) -> None:
 
     # A reply from an internet peer comes from the peer's MAC (the router), so
     # learn nothing new from it; inbound bytes are matched by the device address.
+    attributions = []
     for f in flows.values():
         who = owner_of(f)
         if who is None:
             continue
-        mac, outbound = who
+        attributions.append((f, who))
+        # When both ends are audited devices, the receiving device also needs
+        # the traffic, as it does for IPv4.
+        if (f.src in owners and f.dst in owners and f.src != f.dst
+                and owners[f.src] != owners[f.dst] and _ipv6_scope(f.dst) is not None):
+            attributions.append((f, (owners[f.dst], False)))
+    for f, (mac, outbound) in attributions:
         peer = f.dst if outbound else f.src
         scope = _ipv6_scope(peer)
         if scope is None:

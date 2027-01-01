@@ -29,7 +29,7 @@ When a report covers more than one device, it starts with an overview ordered fr
 
 ## Findings and data sizes
 
-Findings in the HTML report are listed from the most to the least serious; findings of equal severity keep the order in which they were detected. The saved JSON keeps its original order. Data amounts use decimal units (1 KB is 1000 bytes); exact byte counts remain in the JSON. The local devices table shows names that the audit already knows for those addresses.
+Findings in the HTML report are listed from the most to the least serious; findings of equal severity keep the order in which they were detected. The saved JSON keeps its original order. Data amounts use decimal units (1 KB is 1000 bytes); exact byte counts remain in the JSON. The local devices table shows names that the audit already knows for those addresses. When both ends of a connection between audited devices are in the report, the sending and the receiving device each show the traffic, over IPv4 and IPv6.
 
 ## TLS versions
 

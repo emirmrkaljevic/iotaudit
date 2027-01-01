@@ -10,6 +10,10 @@ All notable changes to iotaudit are documented here. This project follows
 - Comparing audits with diff or --compare now shows the capture warnings saved in the earlier and later audit, without changing the exit code.
 - --summary-json and export (JSON, CSV and Markdown) now include capture warnings, also when an empty capture graded no device. Redacted exports hide addresses in these warnings.
 
+### Fixed
+
+- Audits of several devices now count IPv6 traffic and unencrypted logins on the receiving device when the sending device is audited too.
+
 ## [0.1.59] - 2027-01-01
 
 ### Added
