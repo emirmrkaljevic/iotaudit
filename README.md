@@ -49,7 +49,7 @@ iotaudit report audit.json --out report.html
 
 This report keeps the device details from the audit. Use `--redact` for a copy to share.
 
-Current release is **0.1.59**. `iotaudit diff` and `--compare` show what changed since the last audit. A sample report and more detail are in the [usage guide](docs/usage.md) and on the [report page](docs/report.md).
+Current release is **0.1.60**. `iotaudit diff` and `--compare` show what changed since the last audit. A sample report and more detail are in the [usage guide](docs/usage.md) and on the [report page](docs/report.md).
 
 ## MCP server
 

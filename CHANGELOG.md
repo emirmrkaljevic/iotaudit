@@ -5,6 +5,8 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.1.60] - 2027-01-02
+
 ### Added
 
 - An Amazon Echo profile for Echo speakers and other Alexa devices. It attaches only on a regional Alexa voice endpoint, so Ring, Blink and other devices with an Amazon MAC vendor keep their own profiles.
