@@ -363,8 +363,12 @@ def make_server(host: str = "127.0.0.1", port: int = 8765, token: str | None = N
                 saved = rdir / "uploads" / f"{stamp}-{safe_upload_name(fname)}"
                 saved.write_bytes(data)
                 out = rdir / f"upload-{stamp}.html"
+                from .capture import CaptureReadError
+
                 try:
                     analyze_pcap_file(saved, out, device)
+                except CaptureReadError as e:
+                    return self._send(422, f"Could not analyze this file: {e}")
                 except Exception as e:  # noqa: BLE001
                     return self._send(422, f"Could not analyze this file: {type(e).__name__}: {e}")
                 return self._redirect(f"/report/{out.name}")

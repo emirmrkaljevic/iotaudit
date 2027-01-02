@@ -14,7 +14,7 @@ from jinja2 import TemplateError
 
 from . import __version__
 from .analyze import build_devices, to_dict
-from .capture import Collector, build_bpf, coverage_warnings, from_pcap, live
+from .capture import CaptureReadError, Collector, build_bpf, coverage_warnings, from_pcap, live
 from .consent import require_consent
 from .diff import audit_from_devices, diff_audits, diff_results, format_diff, load_audit
 from .enrich import Geo
@@ -586,7 +586,7 @@ def cmd_analyze(args) -> int:
         return 2
     try:
         col = from_pcap(args.pcap, Collector(args.device))
-    except (OSError, Scapy_Exception) as exc:
+    except (OSError, Scapy_Exception, CaptureReadError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         print(f"error: cannot read {args.pcap}: {reason}", file=sys.stderr)
         return 1

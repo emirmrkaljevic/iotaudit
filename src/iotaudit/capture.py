@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 import json
+import os
 import re
 import zlib
 from collections.abc import Iterable
@@ -3643,10 +3644,39 @@ def coverage_warnings(col: Collector, device_ips: Iterable[str] | None,
 
 
 
+class CaptureReadError(ValueError):
+    """A capture file exists but cannot be read as pcap or pcapng. The message is plain English."""
+
+
+def _open_capture(path: str):
+    """Open a capture with Scapy, turning its errors into a CaptureReadError."""
+    from scapy.error import Scapy_Exception
+    from scapy.utils import PcapReader
+
+    if os.path.isfile(path) and os.path.getsize(path) == 0:
+        raise CaptureReadError("the file is empty (0 bytes), so it has no packets. "
+                               "The capture probably stopped before anything was written.")
+    try:
+        return PcapReader(path)
+    except Scapy_Exception as exc:
+        if "not a supported capture file" in str(exc).lower():
+            raise CaptureReadError(
+                "it is not a pcap or pcapng capture file. Save the capture in pcap or pcapng "
+                "format (in Wireshark: File, Save As) and try again."
+            ) from exc
+        if "no data could be read" in str(exc).lower():
+            raise CaptureReadError("the file is too short to be a capture, "
+                                   "so it has no packets.") from exc
+        raise CaptureReadError(f"it could not be read as a capture file ({exc}).") from exc
+
+
 def from_pcap(path: str, collector: Collector, pcapdroid: bool | None = None) -> Collector:
     """Read a pcap/pcapng. PCAPdroid captures (Android) are detected automatically: the bogus
     Ethernet header + per-packet trailer are stripped, and app names are recorded in
-    collector.apps. Pass pcapdroid=True/False to force detection on/off."""
+    collector.apps. Pass pcapdroid=True/False to force detection on/off.
+
+    Raises OSError when the file cannot be opened and CaptureReadError when it is
+    empty or not a capture file."""
     # Load the link layer and IP/DNS dissectors before opening the file. Without
     # them a fresh interpreter has no LL type 1 (Ethernet) binding, and Scapy
     # falls back to Raw packets, so the report comes out empty.
@@ -3654,11 +3684,10 @@ def from_pcap(path: str, collector: Collector, pcapdroid: bool | None = None) ->
     import scapy.layers.inet  # noqa: F401
     import scapy.layers.inet6  # noqa: F401
     import scapy.layers.l2  # noqa: F401
-    from scapy.utils import PcapReader
 
     if not hasattr(collector, "apps"):
         collector.apps = {}
-    with PcapReader(path) as rd:
+    with _open_capture(path) as rd:
         for pkt in rd:
             if pcapdroid is not False:
                 clean, app = _strip_pcapdroid(pkt)

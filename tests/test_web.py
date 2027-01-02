@@ -150,3 +150,11 @@ def test_cli_has_web_subcommand():
 def test_page_escapes_network_supplied_names(server):
     page = req(server, "GET", "/", headers=AUTH)[2].decode()
     assert "function e(v)" in page and "e(d.vendor)" in page and "e(d.looks_like)" in page
+
+
+def test_upload_of_a_non_capture_explains_in_plain_words(server):
+    body, ctype = _multipart({"pcap": ("notes.pcap", b"not a capture at all"), "device": (None, b"")})
+    s, _, page = req(server, "POST", "/upload", body=body, headers={**AUTH, "Content-Type": ctype})
+    assert s == 422
+    assert b"not a pcap or pcapng capture file" in page
+    assert b"CaptureReadError" not in page and b"Scapy" not in page

@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .analyze import build_devices, to_dict
 from .arp import resolve_iface
-from .capture import Collector, coverage_warnings, from_pcap
+from .capture import CaptureReadError, Collector, coverage_warnings, from_pcap
 from .consent import require_consent
 from .diff import audit_from_devices, diff_audits, format_diff, load_audit
 from .discover import arp_sweep, format_table
@@ -490,6 +490,9 @@ def run_auto(
                 meta["duration"] = elapsed
             collector = from_pcap(str(pcap), Collector([d["ip"] for d in audited]))
             cut = truncation_warning(pcap)
+    except CaptureReadError as exc:
+        print(f"error: cannot read the capture: {exc}", file=sys.stderr)
+        return 1
     except (RuntimeError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

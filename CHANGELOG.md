@@ -15,6 +15,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- analyze, auto mode, the web upload and the MCP server now explain in plain words when a capture file is empty or is not a pcap or pcapng file, instead of showing an internal error such as "No data could be read!" or "Scapy_Exception".
 - Audits of several devices now count IPv6 traffic and unencrypted logins on the receiving device when the sending device is audited too.
 
 ## [0.1.59] - 2027-01-01
