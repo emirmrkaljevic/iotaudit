@@ -201,7 +201,7 @@ def _emit_pdf(html: str, pdf_path: Path) -> bool:
 
 
 def _html_for_report_input(path: Path, *, redact: bool = False, json_only: bool = False) -> str:
-    raw = path.read_text(encoding="utf-8")
+    raw = path.read_text(encoding="utf-8-sig")
     if path.suffix.lower() in {".html", ".htm"} or raw.lstrip().startswith("<"):
         if redact:
             raise ValueError("pass a JSON audit with --redact; HTML reports cannot be redacted in place")
@@ -212,6 +212,9 @@ def _html_for_report_input(path: Path, *, redact: bool = False, json_only: bool 
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise ValueError(f"not a JSON or HTML report: {path.name}") from exc
+    from .diff import check_device_fields, check_report_devices
+
+    check_report_devices(data)
     if redact:
         from .redact import redact_audit
 
@@ -224,9 +227,7 @@ def _html_for_report_input(path: Path, *, redact: bool = False, json_only: bool 
     elif isinstance(data, list):
         devices = data
     else:
-        raise ValueError("audit JSON must be a list of devices, or an object with a devices list")
-    from .diff import check_device_fields
-
+        devices = [data]
     check_device_fields(devices)
     try:
         return render_html(devices, meta)
@@ -281,7 +282,7 @@ def cmd_redact(args) -> int:
 
     src = Path(args.audit)
     try:
-        data = json.loads(src.read_text(encoding="utf-8"))
+        data = json.loads(src.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"error: cannot read {src.name}: {exc}", file=sys.stderr)
         return 1
@@ -665,7 +666,7 @@ def cmd_profile_export(args) -> int:
 
     src = Path(args.audit).expanduser()
     try:
-        data = json.loads(src.read_text(encoding="utf-8"))
+        data = json.loads(src.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         print(f"error: not a file: {src}", file=sys.stderr)
         return 1

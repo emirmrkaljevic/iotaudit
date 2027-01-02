@@ -60,7 +60,7 @@ def load_audit(path: str | Path) -> Audit:
     if not file.is_file():
         raise ValueError(f"not a file: {file}")
     try:
-        text = file.read_text(encoding="utf-8")
+        text = file.read_text(encoding="utf-8-sig")
     except OSError as exc:
         raise ValueError(f"cannot read {file.name}: {exc.strerror or exc}") from exc
     except UnicodeError as exc:
@@ -109,6 +109,21 @@ def check_device_fields(devices: list) -> None:
         mac = device.get("mac")
         if mac is not None and not isinstance(mac, str):
             raise ValueError(f"device {index}: mac must be a string")
+
+
+def check_report_devices(data: object) -> None:
+    """Reject report input that is not an audit, before redacting or rendering it."""
+    if isinstance(data, list):
+        devices = data
+    elif isinstance(data, dict) and isinstance(data.get("devices"), list):
+        devices = data["devices"]
+    elif isinstance(data, dict) and data.get("ip"):
+        devices = [data]
+    else:
+        raise ValueError("audit JSON must be a list of devices, or an object with a devices list")
+    for index, device in enumerate(devices, start=1):
+        if not isinstance(device, dict):
+            raise ValueError(f"device {index} is not an object")
 
 
 def audit_from_json(data: object) -> Audit:
