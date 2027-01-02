@@ -1,0 +1,25 @@
+id: amazon-echo
+name: Amazon Echo or other Alexa device
+match:
+  domains:
+    - "avs-alexa-na.amazon.com"
+    - "avs-alexa-eu.amazon.com"
+    - "avs-alexa-fe.amazon.com"
+    - "alexa.na.gateway.devices.a2z.com"
+    - "alexa.eu.gateway.devices.a2z.com"
+    - "alexa.fe.gateway.devices.a2z.com"
+expected_domains: ["amazon.com", "a2z.com", "amazonalexa.com", "amazonaws.com", "cloudfront.net", "media-amazon.com", "ssl-images-amazon.com", "ntp.org"]
+expected_ports: [443, 123]
+notes: >
+  Based on the Alexa Voice Service documentation: Alexa devices keep an
+  HTTPS connection to a regional voice endpoint, either the older
+  avs-alexa-na, avs-alexa-eu or avs-alexa-fe hosts under amazon.com or the
+  newer alexa.na, alexa.eu or alexa.fe gateway hosts under
+  devices.a2z.com, and use the Alexa API at api.amazonalexa.com. Music,
+  images and updates come from other Amazon hosts and Amazon CloudFront.
+  The profile attaches only when one of those voice endpoints is seen. An
+  Amazon MAC vendor or generic Amazon traffic alone does not attach it,
+  so Ring, Blink and other devices built by Amazon keep their own
+  profiles. A phone running the Alexa app can use the same voice
+  endpoints, so check the device address if a phone is labelled as an
+  Echo.

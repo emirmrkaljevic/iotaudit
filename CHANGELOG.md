@@ -7,6 +7,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Added
 
+- An Amazon Echo profile for Echo speakers and other Alexa devices. It attaches only on a regional Alexa voice endpoint, so Ring, Blink and other devices with an Amazon MAC vendor keep their own profiles.
 - Comparing audits with diff or --compare now shows the capture warnings saved in the earlier and later audit, without changing the exit code.
 - --summary-json and export (JSON, CSV and Markdown) now include capture warnings, also when an empty capture graded no device. Redacted exports hide addresses in these warnings.
 
