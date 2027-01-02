@@ -5,6 +5,10 @@ All notable changes to iotaudit are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A capture that is cut off or damaged before any packet can be read now says so, including gzip compressed captures, instead of saying the file is not a pcap or pcapng capture. A compressed capture with damaged gzip data now gets a warning even when some packets could be read, and pcapng truncation warnings no longer repeat the number of missing bytes.
+
 ## [0.1.60] - 2027-01-02
 
 ### Added

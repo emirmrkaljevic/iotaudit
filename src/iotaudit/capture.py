@@ -3644,6 +3644,23 @@ def coverage_warnings(col: Collector, device_ips: Iterable[str] | None,
 
 
 
+def _unreadable_capture_problem(path: str) -> str | None:
+    """Explain why a file that starts like a capture or a gzip file could not be opened."""
+    from .pcapcheck import _GZIP_MAGIC, _PCAP_MAGICS, _PCAPNG_SHB, truncation_warning
+
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as f:
+            start = f.read(4)
+    except OSError:
+        return None
+    if not (start in _PCAP_MAGICS or start == _PCAPNG_SHB or start[:2] == _GZIP_MAGIC):
+        return None
+    warning = truncation_warning(path)
+    return warning[0].lower() + warning[1:] if warning else None
+
+
 class CaptureReadError(ValueError):
     """A capture file exists but cannot be read as pcap or pcapng. The message is plain English."""
 
@@ -3659,6 +3676,9 @@ def _open_capture(path: str):
     try:
         return PcapReader(path)
     except Scapy_Exception as exc:
+        problem = _unreadable_capture_problem(path)
+        if problem:
+            raise CaptureReadError(problem) from exc
         if "not a supported capture file" in str(exc).lower():
             raise CaptureReadError(
                 "it is not a pcap or pcapng capture file. Save the capture in pcap or pcapng "

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gzip
 import struct
+import zlib
 from pathlib import Path
 
 _PCAP_MAGICS = {
@@ -125,8 +126,8 @@ def _check_pcapng_stream(f, first4: bytes) -> str | None:
         rest = _read(f, block_len - already)
         if len(rest) < block_len - already:
             missing = (block_len - already) - len(rest)
-            return (f"The last block in the capture file is incomplete ({missing} "
-                    f"{_bytes(missing)} missing{_after(blocks, 'block')}). The capture was probably "
+            return (f"The last block in the capture file is incomplete "
+                    f"({_bytes(missing)} missing{_after(blocks, 'block')}). The capture was probably "
                     f"stopped while writing or the file was copied incompletely.")
         blocks += 1
 
@@ -166,7 +167,7 @@ def truncation_warning(path: str | Path) -> str | None:
                     return ("The compressed capture file ends in the middle of a gzip "
                             "member, so it looks cut off. The capture was probably "
                             "stopped while writing or the file was copied incompletely.")
-                except gzip.BadGzipFile:
+                except (gzip.BadGzipFile, zlib.error):
                     return "The compressed capture file looks damaged."
             return _check_stream(raw)
     except OSError:
