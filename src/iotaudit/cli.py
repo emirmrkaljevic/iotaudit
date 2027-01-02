@@ -224,7 +224,7 @@ def _html_for_report_input(path: Path, *, redact: bool = False, json_only: bool 
     elif isinstance(data, list):
         devices = data
     else:
-        raise ValueError("report JSON must be a list of devices")
+        raise ValueError("audit JSON must be a list of devices, or an object with a devices list")
     from .diff import check_device_fields
 
     check_device_fields(devices)
@@ -287,6 +287,21 @@ def cmd_redact(args) -> int:
         return 1
     if not isinstance(data, (list, dict)):
         print("error: not an iotaudit JSON audit", file=sys.stderr)
+        return 1
+    if isinstance(data, list):
+        devices = data
+    elif data.get("ip"):
+        devices = [data]
+    else:
+        devices = data.get("devices")
+    if not isinstance(devices, list):
+        # Without this, any JSON object was "redacted" and reported as a success.
+        print(f"error: {src.name}: audit JSON must be a list of devices, "
+              "or an object with a devices list", file=sys.stderr)
+        return 1
+    bad = next((i for i, dev in enumerate(devices, start=1) if not isinstance(dev, dict)), None)
+    if bad is not None:
+        print(f"error: {src.name}: device {bad} is not an object", file=sys.stderr)
         return 1
     dest = Path(args.out) if args.out else src.with_name(src.stem + ".redacted.json")
     if _same_file(dest, src):

@@ -15,6 +15,7 @@ All notable changes to iotaudit are documented here. This project follows
 
 ### Fixed
 
+- redact now refuses a JSON file that has no device list, or a device that is not an object, with a short reason. Before, any JSON object was written out as a redacted copy and reported as a success. report now words this error the same way as export and diff.
 - analyze, auto mode, the web upload and the MCP server now explain in plain words when a capture file is empty or is not a pcap or pcapng file, instead of showing an internal error such as "No data could be read!" or "Scapy_Exception".
 - Audits of several devices now count IPv6 traffic and unencrypted logins on the receiving device when the sending device is audited too.
 
