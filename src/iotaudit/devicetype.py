@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 TYPES = ("camera", "plug/bulb", "tv", "speaker", "robot-vacuum", "printer", "nas",
-         "phone/tablet", "computer", "hub/bridge")
+         "phone/tablet", "computer", "hub/bridge", "sensor")
 
 LABELS = {
     "camera": "IP camera / video doorbell",
@@ -28,6 +28,7 @@ LABELS = {
     "phone/tablet": "Phone / tablet",
     "computer": "Computer",
     "hub/bridge": "Smart-home hub / bridge",
+    "sensor": "Thermostat / weather station / sensor",
 }
 
 # weight: 3 = close to conclusive, 2 = strong, 1 = weak hint.
@@ -45,6 +46,7 @@ PORT_SIGNALS: dict[int, list[tuple[str, int]]] = {
     54321: [("plug/bulb", 1), ("robot-vacuum", 1)],
     6668: [("plug/bulb", 1)],
     62078: [("phone/tablet", 3)],
+    45000: [("sensor", 2)],  # Ecowitt gateway local API
 }
 
 # Destination ports the device CONNECTED OUT to during a capture (weaker than listening ports).
@@ -113,6 +115,10 @@ DOMAIN_SIGNALS: list[tuple[str, str, int]] = [
     ("meethue", "hub/bridge", 3), ("hue.com", "hub/bridge", 2), ("smartthings", "hub/bridge", 2),
     ("home.nest", "hub/bridge", 1), ("aqara", "hub/bridge", 2), ("deconz", "hub/bridge", 2),
     ("switch-bot", "hub/bridge", 3), ("home-assistant.io", "hub/bridge", 3),
+    # thermostats, weather stations, scales and other sensors
+    ("ecobee.com", "sensor", 3), ("tado.com", "sensor", 3), ("ecowitt.net", "sensor", 3),
+    ("ambientweather.net", "sensor", 3), ("weatherlink.com", "sensor", 2),
+    ("netatmo.net", "sensor", 2), ("withings.net", "sensor", 2),
 ]
 
 # OUI vendor substring -> type (always weak; vendor alone never asserts a product).
@@ -128,6 +134,7 @@ VENDOR_SIGNALS: list[tuple[str, str, int]] = [
     ("tp-link", "plug/bulb", 1), ("espressif", "plug/bulb", 1), ("tuya", "plug/bulb", 1),
     ("signify", "hub/bridge", 2), ("philips lighting", "hub/bridge", 2),
     ("apple", "phone/tablet", 1), ("google", "speaker", 1),
+    ("ecobee", "sensor", 2), ("netatmo", "sensor", 1), ("withings", "sensor", 2),
 ]
 
 HOSTNAME_SIGNALS: list[tuple[str, str, int]] = [
@@ -137,6 +144,7 @@ HOSTNAME_SIGNALS: list[tuple[str, str, int]] = [
     ("synology", "nas", 3), ("diskstation", "nas", 3), ("nas", "nas", 2),
     ("chromecast", "tv", 3), ("roku", "tv", 3), ("firetv", "tv", 3), ("appletv", "tv", 3),
     ("sonos", "speaker", 3), ("echo", "speaker", 2),
+    ("gw1000", "sensor", 3), ("gw1100", "sensor", 3), ("gw2000", "sensor", 3), ("gw3000", "sensor", 3),
 ]
 
 

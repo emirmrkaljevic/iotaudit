@@ -17,7 +17,7 @@ When two profiles score the same, a brand profile wins only with evidence of its
 
 Once a profile matches, destinations outside its usual cloud are flagged as unexpected. Saved audits and the HTML report include the hostname when it is known, including a name advertised in the capture via mDNS or DHCP; `--redact` still replaces it.
 
-iotaudit also has a broader device-type guess (camera, plug, hub, and so on) from ports, the mDNS services a device advertises (such as _googlecast._tcp or _hap._tcp), its hostname, and destination names, with a confidence. That guess is an indicator, not a model claim. A destination hint that names a domain (for example ring.com) only counts for that domain and its subdomains, so monitoring.com is not read as Ring, and short hostname hints such as nas or echo have to start a word of the hostname.
+iotaudit also has a broader device-type guess (camera, plug, hub, thermostat or weather station, and so on) from ports, the mDNS services a device advertises (such as _googlecast._tcp or _hap._tcp), its hostname, and destination names, with a confidence. That guess is an indicator, not a model claim. A destination hint that names a domain (for example ring.com) only counts for that domain and its subdomains, so monitoring.com is not read as Ring, and short hostname hints such as nas or echo have to start a word of the hostname.
 
 Short public-documentation pages for typical destinations:
 

@@ -10,6 +10,7 @@ All notable changes to iotaudit are documented here. This project follows
 - An Amazon Echo profile for Echo speakers and other Alexa devices. It attaches only on a regional Alexa voice endpoint, so Ring, Blink and other devices with an Amazon MAC vendor keep their own profiles.
 - A Roku profile for Roku players and Roku TVs, matched on roku.com or rokutime.com hosts or a Roku MAC vendor. It expects the local remote control port 8060 and explains that channel servers often show up as unexpected destinations.
 - An Ecowitt weather station profile for gateways such as the GW1100 and GW2000. It expects uploads to ecowitt.net, Weather Underground, Weathercloud and Met Office WOW, and its notes explain why a Weather Underground upload over plain HTTP is reported as credentials sent unencrypted.
+- The device-type guess has a new type, thermostat, weather station or sensor, for ecobee, tado, Ecowitt, Ambient Weather, Davis WeatherLink, Netatmo and Withings devices. Before, these devices usually had no type at all.
 - Comparing audits with diff or --compare now shows the capture warnings saved in the earlier and later audit, without changing the exit code.
 - --summary-json and export (JSON, CSV and Markdown) now include capture warnings, also when an empty capture graded no device. Redacted exports hide addresses in these warnings.
 
