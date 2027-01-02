@@ -13,7 +13,8 @@ Format (see src/iotaudit/profiles/*.yaml):
     notes: "Talks MQTT over TLS (8883) to Tuya cloud."
 
 `hostnames` is a list of case-insensitive substrings matched against the
-device hostname (mDNS or reverse DNS). A hostname or domain hit scores
+device hostname (mDNS or reverse DNS). `hostname_prefixes` works the same
+way but only matches the beginning of the hostname. A hostname or domain hit scores
 higher than a MAC vendor hit, so a distinctive name can identify a
 device that has cloud disabled.
 
@@ -101,7 +102,7 @@ def load_profiles(extra_dir: str | None = None) -> list[dict]:
     return profiles
 
 
-_KINDS = ("mac_vendors", "domains", "hostnames")
+_KINDS = ("mac_vendors", "domains", "hostnames", "hostname_prefixes")
 
 
 def _domain(value) -> str:
@@ -126,6 +127,13 @@ def _evidence(prof: dict, vendor: str | None, names: set, hostname: str | None) 
             hits.add((kind, value))
         elif kind == "hostnames" and hostname and value in hostname.lower():
             hits.add((kind, value))
+        elif kind == "hostname_prefixes" and hostname:
+            host = hostname.strip().lower()
+            if host.startswith(value):
+                following = host[len(value):len(value) + 1]
+                # gw2000 must not match a different number such as gw20000.
+                if not (value[-1:].isdigit() and following.isdigit()):
+                    hits.add(("hostnames", value))
         elif kind == "domains":
             table.add(value)
     hits |= {("domains", hit) for n in names if (hit := suffix_match(n, table))}
@@ -144,7 +152,10 @@ def match_profile(device, profiles: list[dict]) -> dict | None:
     if best_score == 0:
         return None
     tied = [(prof, hits) for prof, score, hits in scored if score == best_score]
-    specs = [_spec(prof) for prof, _ in tied]
+    specs = []
+    for prof, _ in tied:
+        spec = _spec(prof)
+        specs.append(spec | {("hostnames", v) for k, v in spec if k == "hostname_prefixes"})
 
     def tie_key(i: int):
         prof, hits = tied[i]

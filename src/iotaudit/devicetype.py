@@ -168,6 +168,9 @@ def _hostname_hit(needle: str, hostname: str) -> bool:
     return any(tok.startswith(needle) for tok in re.split(r"[^a-z0-9]+", hostname))
 
 
+_ECOWITT_GATEWAYS = frozenset({"gw1000", "gw1100", "gw2000", "gw3000"})
+
+
 def _add(scores, sources, typ, weight, src):
     if weight <= 0:
         return
@@ -224,7 +227,13 @@ def identify_device_type(
     if hostname:
         hl = hostname.lower()
         for needle, typ, w in HOSTNAME_SIGNALS:
-            if _hostname_hit(needle, hl):
+            if needle in _ECOWITT_GATEWAYS:
+                start = hl.strip()
+                rest = start[len(needle):len(needle) + 1]
+                hit = start.startswith(needle) and not rest.isdigit()
+            else:
+                hit = _hostname_hit(needle, hl)
+            if hit:
                 _add(scores, sources, typ, w, "hostname")
                 evidence.append(f"hostname ~{needle} -> {typ}")
 

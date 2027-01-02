@@ -2,7 +2,7 @@ id: ecowitt-weather
 name: Ecowitt weather station gateway or console
 match:
   domains: ["ecowitt.net"]
-  hostnames: ["gw1000", "gw1100", "gw2000", "gw3000"]
+  hostname_prefixes: ["gw1000", "gw1100", "gw2000", "gw3000"]
 expected_domains: ["ecowitt.net", "wunderground.com", "weathercloud.net", "wow.metoffice.gov.uk", "ntp.org"]
 expected_ports: [80, 443, 123, 45000]
 notes: >
