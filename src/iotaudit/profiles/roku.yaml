@@ -1,0 +1,18 @@
+id: roku
+name: Roku streaming player or Roku TV
+match:
+  mac_vendors: ["Roku"]
+  domains: ["roku.com", "rokutime.com"]
+expected_domains: ["roku.com", "rokutime.com", "ntp.org"]
+expected_ports: [443, 123, 8060]
+notes: >
+  Based on the Roku developer documentation: Roku players and Roku TVs
+  use HTTPS to hosts under roku.com for the account, channel store,
+  updates and logging, and they answer the External Control Protocol
+  (ECP) on TCP 8060 on the LAN, which phone remote apps use without a
+  password. Video, images and ads for each channel come from that
+  channel's own servers and CDNs, so several unexpected destinations are
+  normal for a streaming device; look for ones that do not belong to a
+  channel you use. The profile attaches on a roku.com or rokutime.com
+  host or a Roku MAC vendor. A visit to the roku.com website from a
+  phone or laptop also attaches it, so check the device address.
