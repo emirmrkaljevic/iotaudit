@@ -1,0 +1,20 @@
+id: ecowitt-weather
+name: Ecowitt weather station gateway or console
+match:
+  domains: ["ecowitt.net"]
+  hostnames: ["gw1000", "gw1100", "gw2000", "gw3000"]
+expected_domains: ["ecowitt.net", "wunderground.com", "weathercloud.net", "wow.metoffice.gov.uk", "ntp.org"]
+expected_ports: [80, 443, 123, 45000]
+notes: >
+  Based on the Ecowitt gateway manuals and the published upload
+  protocols: Ecowitt gateways and consoles such as the GW1100 and GW2000
+  upload readings to hosts under ecowitt.net and, when the owner turns
+  them on, to Weather Underground, Weathercloud and Met Office WOW. The
+  Weather Underground upload puts the station ID and station key in the
+  URL as ID and PASSWORD, and many gateways send it over plain HTTP on
+  port 80, which iotaudit reports as credentials sent unencrypted. The
+  Ecowitt and custom server uploads carry a PASSKEY field, which is a
+  hash of the gateway MAC rather than a password. On the LAN the gateway
+  answers the Ecowitt app on TCP 45000 and newer models serve a setup
+  page on port 80. The profile attaches on an ecowitt.net host or a
+  hostname that starts with a gateway model.
